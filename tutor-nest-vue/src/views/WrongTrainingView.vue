@@ -184,10 +184,16 @@
                                 {{ item.resolved.subject || '未分类' }}
                             </span>
                             <span class="tag">
-                                第 {{ item.resolved.order ?? item.q.source_question_id }} 题
+                                课件第 {{ item.resolved.order ?? item.q.source_question_id }} 题
                             </span>
-                            <span class="wt-wrong-times" :title="`已错 ${item.q.wrong_count} 次`">
-                                <i class="fas fa-rotate-left"></i> 错 {{ item.q.wrong_count }} 次
+                            <router-link v-if="sourceRoute" :to="sourceRoute" target="_blank" rel="noopener"
+                                class="wt-source-link"
+                                :title="`在新标签打开原文，并定位到第 ${item.resolved.order ?? item.q.source_question_id} 题`">
+                                <i class="fas fa-arrow-up-right-from-square"></i>
+                                原文第 {{ item.resolved.order ?? item.q.source_question_id }} 题
+                            </router-link>
+                            <span class="wt-wrong-times" :title="`收录后累计做错 ${item.q.wrong_count} 次`">
+                                <i class="fas fa-rotate-left"></i> 累计错 {{ item.q.wrong_count }} 次
                             </span>
                             <span v-if="item.q.mastered" class="chip chip--lime">
                                 <i class="fas fa-circle-check"></i> 已掌握
@@ -195,9 +201,17 @@
                         </div>
 
                         <!-- 题干（:key 强制重建，避免 KaTeX 节点与 Vue patch 冲突） -->
-                        <div class="wt-question-text"
-                            v-html="item.resolved.questionText ? renderQuestionText(item.resolved.questionText) : '（无题目内容）'"
-                            :key="'stem-' + item.q.id"></div>
+                        <div class="wt-stem">
+                            <div class="wt-question-text"
+                                :class="{ 'is-clamped': longStem && !stemExpanded }"
+                                v-html="item.resolved.questionText ? renderQuestionText(item.resolved.questionText) : '（题干缺失，请查看原文核对题目，并可在错题本补充题干）'"
+                                :key="'stem-' + item.q.id"></div>
+                            <button v-if="longStem" type="button" class="wt-stem-toggle"
+                                @click="stemExpanded = !stemExpanded">
+                                <i :class="stemExpanded ? 'fas fa-chevron-up' : 'fas fa-chevron-down'"></i>
+                                {{ stemExpanded ? '收起题干' : `展开全文（${stemLength} 字）` }}
+                            </button>
+                        </div>
 
                         <!-- 作答 -->
                         <template v-if="item.status === 'answering'">
@@ -224,13 +238,14 @@
                         <template v-else-if="item.status === 'comparing'">
                             <div class="wt-compare">
                                 <div class="wt-compare__col is-my">
-                                    <span class="wt-compare__label"><i class="fas fa-pen"></i> 我的答案</span>
-                                    <div class="wt-compare__text" v-html="safeText(item.answer)"></div>
+                                    <span class="wt-compare__label"><i class="fas fa-pen"></i> 我的本次作答</span>
+                                    <div class="wt-compare__text" :class="{ 'is-scroll': isLongText(item.answer) }"
+                                        v-html="renderAnswer(item.answer) || '（未填写）'"></div>
                                 </div>
                                 <div class="wt-compare__col is-correct">
-                                    <span class="wt-compare__label"><i class="fas fa-check"></i> 正确答案</span>
-                                    <div class="wt-compare__text"
-                                        v-html="item.resolved.correctAnswer ? safeText(item.resolved.correctAnswer) : '（未设置答案，请自行判断）'">
+                                    <span class="wt-compare__label"><i class="fas fa-check"></i> 参考答案</span>
+                                    <div class="wt-compare__text" :class="{ 'is-scroll': isLongText(item.resolved.correctAnswer) }"
+                                        v-html="renderAnswer(item.resolved.correctAnswer) || '（未设置答案，请自行判断）'">
                                     </div>
                                 </div>
                             </div>
@@ -241,11 +256,13 @@
                             </div>
 
                             <div class="wt-actions wt-actions--center">
-                                <button type="button" class="btn btn--lg wt-btn-correct" @click="judge(true)">
+                                <button type="button" class="btn btn--lg wt-btn-correct"
+                                    :disabled="item.saving" @click="judge(true)">
                                     <i class="fas fa-thumbs-up"></i> 做对了
                                     <span class="kbd">1</span>
                                 </button>
-                                <button type="button" class="btn btn--lg wt-btn-wrong" @click="judge(false)">
+                                <button type="button" class="btn btn--lg wt-btn-wrong"
+                                    :disabled="item.saving" @click="judge(false)">
                                     <i class="fas fa-thumbs-down"></i> 还做错了
                                     <span class="kbd">2</span>
                                 </button>
@@ -261,19 +278,25 @@
                                 <div class="wt-result__body">
                                     <strong class="wt-result__title">
                                         {{ item.status === 'correct' ? '做对了！' : '又错了，再接再厉' }}
-                                        <span v-if="item.autoJudged" class="tag">自动评判</span>
+                                        <span v-if="item.saving" class="wt-result__saving">
+                                            <span class="spinner"></span> 正在写入错题本…
+                                        </span>
                                     </strong>
                                     <span class="wt-result__sub">
-                                        {{ item.status === 'wrong'
-                                            ? `已累计一次错误（做错次数 ${item.q.wrong_count} 次）`
-                                            : '本题可以标记为已掌握' }}
+                                        <template v-if="item.status === 'wrong'">
+                                            本次重做已记录为「做错」；收录后累计做错 {{ item.q.wrong_count }} 次，
+                                            首次作答不会被覆盖。
+                                        </template>
+                                        <template v-else>
+                                            本次重做已记录为「做对」；首次作答与重做历史都保留在错题本。
+                                        </template>
                                     </span>
                                 </div>
-                                <button v-if="item.status === 'correct' && !item.masteredDone" type="button"
+                                <button v-if="item.status === 'correct' && !item.q.mastered" type="button"
                                     class="btn btn--warm btn--sm" @click="markMastered">
                                     <i class="fas fa-star"></i> 标记掌握
                                 </button>
-                                <span v-if="item.masteredDone" class="chip chip--lime">
+                                <span v-if="item.q.mastered" class="chip chip--lime">
                                     <i class="fas fa-star"></i> 已掌握
                                 </span>
                             </div>
@@ -329,7 +352,11 @@
                     <header class="wt-done__head">
                         <span class="eyebrow">NEST / 训练舱 · 结算</span>
                         <h1 class="page-title">训练<span class="text-gradient">完成</span>！</h1>
-                        <p class="page-sub">本次共训练 {{ trainList.length }} 道题，记录已写回错题本。</p>
+                        <p class="page-sub">
+                            本次共 {{ trainList.length }} 道题，已判定 {{ stats.judged }} 道，
+                            <template v-if="stats.judged">重做记录已写回错题本。</template>
+                            <template v-else>未判定不会写入错题本。</template>
+                        </p>
                     </header>
 
                     <section class="panel panel--glow wt-done__panel" aria-label="训练结算">
@@ -357,20 +384,26 @@
                                     <CountUp :key="`done-rate-${accuracyPercent}`" :value="accuracyPercent"
                                         suffix="%" />
                                 </span>
-                                <span class="wt-done__label">正确率</span>
+                                <span class="wt-done__label">正确率<template v-if="stats.judged">（已判定）</template></span>
                             </div>
                         </div>
+
+                        <p v-if="stats.unjudged" class="wt-done__unjudged">
+                            <i class="fas fa-circle-info"></i>
+                            {{ stats.unjudged }} 道题未判定：不计入正确率，也不会写回错题本。
+                        </p>
 
                         <div class="progress wt-done__progress" aria-hidden="true">
                             <span class="progress__bar" :style="{ width: accuracyPercent + '%' }"></span>
                         </div>
 
                         <div class="wt-done__tip" :class="stats.wrong > 0 ? 'is-wrong' : 'is-correct'">
-                            <i :class="stats.wrong > 0 ? 'fas fa-triangle-exclamation' : 'fas fa-trophy'"></i>
-                            <span v-if="stats.wrong > 0">
+                            <i :class="stats.wrong > 0 || !stats.judged ? 'fas fa-triangle-exclamation' : 'fas fa-trophy'"></i>
+                            <span v-if="!stats.judged">本次没有完成任何判定，因此没有写入重做记录。下次记得对照答案后按「做对了 / 还做错了」。</span>
+                            <span v-else-if="stats.wrong > 0">
                                 有 {{ stats.wrong }} 道题仍未掌握，做错次数已累积到错题本，建议继续巩固。
                             </span>
-                            <span v-else>全部做对，太棒了！记得把做对的题标记为已掌握。</span>
+                            <span v-else>本次判定的题全部做对，太棒了！记得把做对的题标记为已掌握。</span>
                         </div>
 
                         <div class="wt-done__actions">
@@ -398,6 +431,7 @@ import { useWrongQuestionsResolve } from '@/composables/useWrongQuestionsResolve
 import { useKatex } from '@/composables/useKatex'
 import { useImageEmbed } from '@/composables/useImageEmbed'
 import { renderMarkdownTable } from '@/utils/questionText'
+import { renderAnswerHtml } from '@/utils/answerText'
 import { showToast } from '@/utils/toast'
 import CountUp from '@/components/ui/CountUp.vue'
 
@@ -418,14 +452,13 @@ function renderQuestionText(text) {
     return processMarkdown(renderMarkdownTable(text)).replace(/\n/g, '<br>')
 }
 
-function safeText(text) {
-    return String(text ?? '')
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;')
-        .replace(/\n/g, '<br>')
+/** 作答/参考答案：先转义，再按题干同一套规则渲染图片、表格与公式 */
+function renderAnswer(text) {
+    return renderAnswerHtml(text, processMarkdown)
+}
+
+function isLongText(text) {
+    return String(text ?? '').length > 500
 }
 
 // 学科 → 徽章配色（Riso 印刷色）
@@ -479,9 +512,25 @@ const item = computed(() => trainList.value[currentIndex.value] || null)
 const hasPrev = computed(() => currentIndex.value > 0)
 const hasNext = computed(() => currentIndex.value < trainList.value.length - 1)
 
+// 长材料题（阅读、语法填空段落）默认折叠，避免一屏塞不下；展开后完整显示
+const stemExpanded = ref(false)
+const stemLength = computed(() => (item.value?.resolved.questionText || '').length)
+const longStem = computed(() => stemLength.value > 520)
+
+// 训练中「查看原文」：新标签页打开，并带上题目锚点，不丢训练进度
+const sourceRoute = computed(() => {
+    const q = item.value?.q
+    if (!q?.source_blog_id || q.source_question_id == null) return null
+    return {
+        path: `/blog/${q.source_blog_id}`,
+        query: { q: String(q.source_question_id) }
+    }
+})
+
 const progressPercent = computed(() => {
     if (!trainList.value.length) return 0
-    return Math.round(((currentIndex.value + (item.value?.status === 'done' ? 1 : 0)) / trainList.value.length) * 100)
+    // 进度 = 已判定比例（跳过未判定的题不会假装“完成”）
+    return Math.round((stats.value.judged / trainList.value.length) * 100)
 })
 
 const stats = computed(() => {
@@ -491,12 +540,14 @@ const stats = computed(() => {
         if (t.status === 'correct') correct++
         else if (t.status === 'wrong') wrong++
     })
-    return { correct, wrong }
+    const total = trainList.value.length
+    const judged = correct + wrong
+    return { correct, wrong, judged, unjudged: total - judged, total }
 })
 
 const accuracyPercent = computed(() => {
-    if (!trainList.value.length) return 0
-    return Math.round((stats.value.correct / trainList.value.length) * 100)
+    if (!stats.value.judged) return 0
+    return Math.round((stats.value.correct / stats.value.judged) * 100)
 })
 
 // 构造单个训练项
@@ -506,7 +557,8 @@ function makeTrainingItem(q) {
         resolved: { ...resolvedOf(q) },
         answer: '',
         status: 'answering',
-        masteredDone: false
+        masteredDone: false,
+        saving: false
     }
 }
 
@@ -514,66 +566,42 @@ function startTraining() {
     if (!trainableQuestions.value.length) return
     trainList.value = trainableQuestions.value.map(q => makeTrainingItem(q))
     currentIndex.value = 0
+    stemExpanded.value = false
     phase.value = 'training'
+    scrollToCard()
 }
 
-// 答案比较（与文章页自动批阅一致：忽略换行符差异后全等）
-function normalizeAnswer(text) {
-    return String(text ?? '').replace(/\r\n/g, '\n').trim()
-}
-
+// 提交作答 → 展示参考答案，等待用户自判。
+// 训练舱始终采用「自判」，不使用文章页的自动批阅：错题重做需要保留用户的完整过程文本，
+// 逐字比对并不能可靠判断步骤题/开放题的对错。
 async function submitAnswer() {
     const it = item.value
     if (!it?.answer.trim()) return
-
-    const { autoGrade, correctAnswer } = it.resolved
-
-    if (autoGrade && correctAnswer) {
-        // 文章已开启自动批阅 → 自动评判对错
-        const isCorrect = normalizeAnswer(it.answer) === normalizeAnswer(correctAnswer)
-        it.autoJudged = true
-        if (isCorrect) {
-            it.status = 'correct'
-        } else {
-            // 做错 → 错题次数 + 1 累积
-            try {
-                await wrongQuestionsStore.updateQuestion(it.q.id, {
-                    wrong_count: (it.q.wrong_count || 0) + 1
-                })
-                it.q.wrong_count = (it.q.wrong_count || 0) + 1
-                it.status = 'wrong'
-            } catch (e) {
-                showToast(e.message || '更新失败', 'error')
-                return
-            }
-        }
-    } else {
-        // 未开启自动批阅 → 显示答案，由用户自行评判
-        it.autoJudged = false
-        it.status = 'comparing'
-    }
+    it.status = 'comparing'
     scheduleFormulaRender()
 }
 
 // 自我判定：correct / wrong
+// 判定即写一条重做记录（attempts），做错才累加 wrong_count，绝不覆盖首次作答 my_answer。
 async function judge(isCorrect) {
     const it = item.value
-    if (!it || it.status !== 'comparing') return
+    if (!it || it.status !== 'comparing' || it.saving) return
 
-    if (isCorrect) {
-        it.status = 'correct'
-    } else {
-        // 做错 → 错题次数 + 1 累积
-        try {
-            await wrongQuestionsStore.updateQuestion(it.q.id, {
-                wrong_count: (it.q.wrong_count || 0) + 1
-            })
-            it.q.wrong_count = (it.q.wrong_count || 0) + 1
-            it.status = 'wrong'
-        } catch (e) {
-            showToast(e.message || '更新失败', 'error')
-            return
+    const wasMastered = Boolean(it.q.mastered)
+    it.saving = true
+    try {
+        const updated = await wrongQuestionsStore.recordAttempt(
+            it.q.id, it.answer, isCorrect ? 'correct' : 'wrong')
+        it.q = { ...updated }
+        it.status = isCorrect ? 'correct' : 'wrong'
+        if (!isCorrect && wasMastered && !updated.mastered) {
+            showToast('这道题已从「已掌握」退回待攻克', 'info')
         }
+    } catch (e) {
+        showToast(e.message || '写入重做记录失败，请重试', 'error')
+        return
+    } finally {
+        it.saving = false
     }
     scheduleFormulaRender()
 }
@@ -583,8 +611,8 @@ async function markMastered() {
     const it = item.value
     if (!it) return
     try {
-        await wrongQuestionsStore.toggleMastered(it.q.id, true)
-        it.q.mastered = true
+        const updated = await wrongQuestionsStore.toggleMastered(it.q.id, true)
+        it.q = { ...updated }
         it.masteredDone = true
         showToast('已标记为掌握', 'success')
     } catch (e) {
@@ -614,6 +642,40 @@ function goNext() {
     }
 }
 
+// 切题后把题卡顶部滚回视野：长材料题读到一半切下一题时，不会停在卡片底部。
+// 注意 HUD 是吸顶的，必须用它的实际底边做偏移，否则题卡头部会被盖住。
+let alignTimer = 0
+async function scrollToCard() {
+    if (phase.value !== 'training') return
+    await nextTick()
+    await new Promise(resolve => requestAnimationFrame(() => resolve()))
+    const card = trainingCard.value
+    if (!card) return
+    const cardTop = card.getBoundingClientRect().top + window.scrollY
+    // 先按「顶部留出 HUD 高度」的估计位置滚过去，让 HUD 进入吸顶状态
+    window.scrollTo({ top: Math.max(0, cardTop - 214), behavior: 'auto' })
+
+    clearTimeout(alignTimer)
+    alignTimer = setTimeout(() => {
+        if (phase.value !== 'training') return
+        const current = trainingCard.value
+        if (!current) return
+        const hud = document.querySelector('.wt-hud')
+        const hudRect = hud?.getBoundingClientRect()
+        // 移动端 HUD 不吸顶（position: static），此时只需留出顶部基础间距
+        const hudSticky = hud ? getComputedStyle(hud).position === 'sticky' : false
+        const desiredTop = Math.max(96, hudSticky && hudRect ? hudRect.bottom + 12 : 96)
+        const delta = current.getBoundingClientRect().top - desiredTop
+        if (Math.abs(delta) < 4) return
+        window.scrollTo({ top: window.scrollY + delta, behavior: 'auto' })
+    }, 320)
+}
+
+watch(currentIndex, async () => {
+    stemExpanded.value = false
+    await scrollToCard()
+})
+
 function finishTraining() {
     phase.value = 'done'
 }
@@ -625,9 +687,20 @@ function restart() {
         if (q) {
             trainList.value = [makeTrainingItem(q)]
             currentIndex.value = 0
+            stemExpanded.value = false
             phase.value = 'training'
+            scrollToCard()
             return
         }
+    }
+    // 普通模式：再练一次 = 用同一批题重开一轮，不重新筛选（已标记掌握的题也保留）
+    if (trainList.value.length) {
+        trainList.value = trainList.value.map(item => makeTrainingItem(item.q))
+        currentIndex.value = 0
+        stemExpanded.value = false
+        phase.value = 'training'
+        scrollToCard()
+        return
     }
     phase.value = 'setup'
     scope.value = 'unmastered'
@@ -703,6 +776,19 @@ async function loadData() {
     }
 }
 
+// 路由 query 变化：从「单题重做」切回普通训练（或反之）时重置会话，
+// 避免同一页面实例继续停留在旧的单题训练状态。
+watch(redoQuestionId, (questionId, previous) => {
+    if (!booted.value || questionId === previous) return
+    if (questionId) {
+        startRedoIfRequested()
+        return
+    }
+    phase.value = 'setup'
+    trainList.value = []
+    currentIndex.value = 0
+})
+
 // 错题本「重做该题」进入：加载完成后直接开始单题训练（题目不存在则留在设置页）
 function startRedoIfRequested() {
     const qid = redoQuestionId.value
@@ -711,7 +797,9 @@ function startRedoIfRequested() {
     if (!q) return
     trainList.value = [makeTrainingItem(q)]
     currentIndex.value = 0
+    stemExpanded.value = false
     phase.value = 'training'
+    scrollToCard()
 }
 
 // 公式渲染（防竞态）：
@@ -731,11 +819,11 @@ async function scheduleFormulaRender() {
     if (!card) return
 
     try {
-        // 只渲染题干区（不触碰状态区，避免 patch 冲突）
+        // 只渲染题干与对照区（不触碰会因状态切换被整块替换的节点）
         const stem = card.querySelector('.wt-question-text')
-        if (stem) {
-            await renderMath(stem)
-            // 渲染完成后若元素已被 Vue 移除（切题导致 v-html 重建），无需处理
+        if (stem) await renderMath(stem)
+        for (const answer of card.querySelectorAll('.wt-compare__text')) {
+            await renderMath(answer)
         }
     } catch (e) {
         console.error('公式渲染失败:', e)
@@ -1185,6 +1273,60 @@ watch([trainList, currentIndex], () => {
     word-break: break-word;
 }
 
+/* 长材料题（阅读/语法填空）先折叠到一屏内，提供「展开全文」按钮，内容本身不截断 */
+.wt-question-text.is-clamped {
+    max-height: 180px;
+    overflow: hidden;
+    -webkit-mask-image: linear-gradient(to bottom, #000 72%, transparent 100%);
+    mask-image: linear-gradient(to bottom, #000 72%, transparent 100%);
+}
+
+.wt-stem {
+    position: relative;
+}
+
+.wt-stem-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 8px;
+    padding: 6px 12px;
+    border: 1.5px solid var(--ink);
+    border-radius: 999px;
+    background: var(--paper-2);
+    color: var(--ink);
+    font-size: 0.78rem;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 2px 2px 0 var(--ink);
+}
+
+.wt-stem-toggle:hover {
+    background: var(--butter);
+}
+
+/* 「原文第 N 题」：训练中随时核对材料，新标签打开不打断作答 */
+.wt-source-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 9px;
+    border: 1.5px solid var(--ink);
+    border-radius: 999px;
+    background: var(--paper-0);
+    color: var(--ink);
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-decoration: none;
+    box-shadow: 2px 2px 0 var(--ink);
+    transition: transform 0.15s ease, background 0.15s ease;
+}
+
+.wt-source-link:hover {
+    background: var(--sky);
+    transform: translate(-1px, -1px);
+}
+
 /* 题干内容为 v-html 注入，须用 :deep() 才能命中 */
 .wt-question-text :deep(img) {
     max-width: 100%;
@@ -1304,6 +1446,34 @@ watch([trainList, currentIndex], () => {
     word-break: break-word;
 }
 
+/* 长答案不把两栏撑成整页，栏内滚动即可对照 */
+.wt-compare__text.is-scroll {
+    max-height: 320px;
+    overflow-y: auto;
+    padding-right: 6px;
+    border-bottom: 1px dashed var(--line);
+}
+
+.wt-compare__text :deep(img) {
+    max-width: 100%;
+    margin: 6px 0;
+    border: 1.5px solid var(--ink);
+    border-radius: var(--r-xs);
+}
+
+.wt-compare__text :deep(table) {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 6px 0;
+    font-size: 0.85rem;
+}
+
+.wt-compare__text :deep(th),
+.wt-compare__text :deep(td) {
+    border: 1px solid var(--line);
+    padding: 4px 8px;
+}
+
 /* 自判提示（奶油黄便签） */
 .wt-judge-tip {
     display: flex;
@@ -1421,6 +1591,26 @@ watch([trainList, currentIndex], () => {
 .wt-result__sub {
     color: var(--text-2);
     font-size: 0.8rem;
+}
+
+.wt-result__saving {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-left: 8px;
+    color: var(--text-2);
+    font-size: 0.76rem;
+    font-weight: 500;
+}
+
+.wt-done__unjudged {
+    margin-top: 12px;
+    padding: 8px 12px;
+    border: 1.5px dashed var(--line-strong);
+    border-radius: var(--r-sm);
+    background: var(--paper-1);
+    color: var(--text-2);
+    font-size: 0.78rem;
 }
 
 /* 上下题导航 */

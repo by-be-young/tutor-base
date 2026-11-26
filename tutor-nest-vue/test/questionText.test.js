@@ -146,13 +146,27 @@ test('cleanStemText 去掉标题、分隔线、加粗与引用前缀', () => {
     assert.equal(cleanStemText(text), '加粗内容\n代码')
 })
 
-test('超长题干按行截断，且不把 $...$ 公式切成两半', () => {
+test('超长题干（长材料）保留全文，预览按行截断且不把 $...$ 公式切成两半', () => {
     const long = Array.from({ length: 60 }, (_, i) => `第 ${i} 行内容 $x_{${i}}$`).join('\n')
     const markdown = [`【题干1】${long}`, '【@1】'].join('\n')
 
-    const stem = resolveQuestionText(markdown, 1)
-    assert.ok(stem.endsWith('…'))
-    assert.equal((stem.match(/\$/g) || []).length % 2, 0)
+    const [question] = analyzeCourseware(markdown).questions
+    // 训练/详情使用全文：长材料、语法填空段落不能被 400 字截断
+    assert.ok(question.stem.length > 400)
+    assert.ok(question.stem.includes('第 59 行内容'))
+    assert.equal(question.stem.endsWith('…'), false)
+
+    // 列表卡片只展示预览：按 400 字截断，并保护公式成对
+    assert.ok(question.stemPreview.length < question.stem.length)
+    assert.ok(question.stemPreview.endsWith('…'))
+    assert.equal((question.stemPreview.match(/\$/g) || []).length % 2, 0)
+})
+
+test('resolveQuestionText 返回全文，长材料不再被截断', () => {
+    const long = '材料段落'.repeat(200)
+    const markdown = [`【题干1】${long}`, '【@1】'].join('\n')
+
+    assert.equal(resolveQuestionText(markdown, 1), long)
 })
 
 test('题干中的表格渲染为 <table> 且转义单元格内容', () => {

@@ -23,6 +23,8 @@ export const useCheckinStore = defineStore('checkin', () => {
   const today = ref(null) // 服务端 Asia/Shanghai 今日日期
   const pointsPerCheckIn = ref(100)
   const bonusMilestones = ref([7, 14])
+  const streak = ref(0)
+  const revision = ref(0) // 成功签到后自增，任务中心据此刷新「每日签到」任务
 
   /** 客户端本地年/月（日历展示基准；「今日」判定以服务端为准） */
   function currentLocalYearMonth() {
@@ -47,6 +49,7 @@ export const useCheckinStore = defineStore('checkin', () => {
       today.value = data.today
       pointsPerCheckIn.value = data.pointsPerCheckIn
       bonusMilestones.value = data.bonusMilestones || [7, 14]
+      streak.value = Number(data.streak) || 0
     } catch (e) {
       loadError.value = e.message || '签到数据加载失败'
     } finally {
@@ -57,10 +60,15 @@ export const useCheckinStore = defineStore('checkin', () => {
   /** 执行签到并同步积分；返回后端结果（含 pointsAwarded/totalPoints） */
   async function checkInToday() {
     const result = await checkinGateway.checkInToday()
+    if (!result.alreadyCheckedIn && !todayCheckedIn.value) {
+      // 今天新签到成功，连续天数 +1（跨月连续也成立）
+      streak.value += 1
+    }
     dates.value = [...new Set([...dates.value, result.date])].sort()
     monthCount.value = result.monthCount
     todayCheckedIn.value = true
     tasksStore.syncPoints(result.totalPoints)
+    revision.value += 1
     return result
   }
 
@@ -94,6 +102,8 @@ export const useCheckinStore = defineStore('checkin', () => {
     today,
     pointsPerCheckIn,
     bonusMilestones,
+    streak,
+    revision,
     loadMonth,
     checkInToday,
     openModal,

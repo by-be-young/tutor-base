@@ -211,8 +211,11 @@
                                 <i :class="q.mastered ? 'fas fa-circle-check' : 'fas fa-hourglass-half'"></i>
                                 {{ q.mastered ? '已掌握' : '未掌握' }}
                             </span>
-                            <span class="wq-wrong-times" :title="`共错了 ${q.wrong_count} 次`">
-                                <i class="fas fa-rotate-left"></i> 错 {{ q.wrong_count }} 次
+                            <span class="wq-wrong-times" :title="`收录后累计做错 ${q.wrong_count} 次（含首次）`">
+                                <i class="fas fa-rotate-left"></i> 累计错 {{ q.wrong_count }} 次
+                            </span>
+                            <span v-if="q.attempt_count" class="wq-redo-times" :title="`已重做 ${q.attempt_count} 次`">
+                                <i class="fas fa-dumbbell"></i> 重做 {{ q.attempt_count }} 次
                             </span>
                             <span class="wq-chev" aria-hidden="true">
                                 <i :class="expandedId === q.id ? 'fas fa-chevron-up' : 'fas fa-chevron-down'"></i>
@@ -221,8 +224,15 @@
 
                         <!-- 题目内容（动态解析，支持图片与数学公式） -->
                         <div class="wq-question" @click="toggleExpand(q.id)" v-html="resolvedOf(q).questionText
-                            ? renderQuestionText(resolvedOf(q).questionText)
+                            ? renderQuestionText(expandedId === q.id
+                                ? resolvedOf(q).questionText
+                                : (resolvedOf(q).questionPreview || resolvedOf(q).questionText))
                             : (resolvedReady ? '（无题目内容）' : '加载中…')"></div>
+                        <button v-if="questionTruncated(q) && expandedId !== q.id" type="button"
+                            class="wq-expand-hint" @click.stop="toggleExpand(q.id)">
+                            题干较长，已显示前段 · 点击展开全文
+                            <i class="fas fa-chevron-down"></i>
+                        </button>
 
                         <!-- 标签 -->
                         <div v-if="q.tags && q.tags.length" class="wq-tags">
@@ -236,8 +246,12 @@
                                 来自《{{ blogTitleOf(q.source_blog_id) }}》第
                                 {{ resolvedOf(q).order ?? q.source_question_id }} 题
                             </span>
-                            <router-link :to="`/blog/${q.source_blog_id}`" class="wq-source__jump">
-                                跳转原文 <i class="fas fa-arrow-right"></i>
+                            <router-link
+                                :to="{ path: `/blog/${q.source_blog_id}`, query: { q: String(q.source_question_id) } }"
+                                class="wq-source__jump"
+                                :title="`打开原文并定位到第 ${resolvedOf(q).order ?? q.source_question_id} 题`">
+                                跳转原文 · 第 {{ resolvedOf(q).order ?? q.source_question_id }} 题
+                                <i class="fas fa-arrow-right"></i>
                             </router-link>
                         </div>
 
@@ -246,29 +260,62 @@
                             <div class="wq-compare">
                                 <div class="wq-compare__col is-my">
                                     <span class="wq-compare__label">
-                                        <i class="fas fa-pen"></i> 我的答案（错）
+                                        <i class="fas fa-pen"></i> 首次作答（收录时）
                                     </span>
                                     <div class="wq-compare__text"
-                                        v-html="q.my_answer ? safeText(q.my_answer) : '（未填写）'"></div>
+                                        v-html="q.my_answer ? renderAnswer(q.my_answer) : '（未填写）'"></div>
                                 </div>
                                 <div class="wq-compare__col is-correct">
                                     <span class="wq-compare__label">
-                                        <i class="fas fa-check"></i> 正确答案（对）
+                                        <i class="fas fa-check"></i> 参考答案
                                     </span>
                                     <div class="wq-compare__text"
-                                        v-html="resolvedOf(q).correctAnswer ? safeText(resolvedOf(q).correctAnswer) : '（未填写）'">
+                                        v-html="resolvedOf(q).correctAnswer ? renderAnswer(resolvedOf(q).correctAnswer) : '（教师尚未批阅，或未设置答案）'">
                                     </div>
                                 </div>
+                            </div>
+                            <p class="wq-compare__hint">
+                                <i class="fas fa-lock"></i>
+                                首次作答是收录时的原始记录，之后的重做不会覆盖它。
+                            </p>
+
+                            <!-- 重做记录：每次判定单独保留，与首次作答分开 -->
+                            <div class="wq-attempts">
+                                <div class="wq-attempts__head">
+                                    <span class="wq-attempts__title">
+                                        <i class="fas fa-clock-rotate-left"></i> 重做记录
+                                    </span>
+                                    <span class="wq-attempts__count">{{ q.attempt_count || 0 }} 次</span>
+                                </div>
+                                <p v-if="!q.attempts || !q.attempts.length" class="wq-attempts__empty">
+                                    还没有重做记录。点下方「重做该题」开始第一次重做。
+                                </p>
+                                <ol v-else class="wq-attempts__list">
+                                    <li v-for="(attempt, idx) in q.attempts" :key="attempt.id"
+                                        class="wq-attempt" :class="attempt.result === 'correct' ? 'is-correct' : 'is-wrong'">
+                                        <div class="wq-attempt__meta">
+                                            <span class="wq-attempt__result">
+                                                {{ attempt.result === 'correct' ? '做对' : '做错' }}
+                                            </span>
+                                            <span class="wq-attempt__time">
+                                                第 {{ (q.attempt_count || q.attempts.length) - idx }} 次 ·
+                                                {{ formatDateTime(attempt.created_at) }}
+                                            </span>
+                                        </div>
+                                        <div class="wq-attempt__answer"
+                                            v-html="attempt.answer_text ? renderAnswer(attempt.answer_text) : '（未填写作答）'"></div>
+                                    </li>
+                                </ol>
                             </div>
 
                             <div v-if="q.wrong_reason || q.note" class="wq-notes">
                                 <div v-if="q.wrong_reason" class="wq-note is-reason">
                                     <span class="wq-note__label"><i class="fas fa-lightbulb"></i> 错因分析</span>
-                                    <div class="wq-note__text" v-html="safeText(q.wrong_reason)"></div>
+                                    <div class="wq-note__text" v-html="renderAnswer(q.wrong_reason)"></div>
                                 </div>
                                 <div v-if="q.note" class="wq-note is-note">
                                     <span class="wq-note__label"><i class="fas fa-note-sticky"></i> 笔记</span>
-                                    <div class="wq-note__text" v-html="safeText(q.note)"></div>
+                                    <div class="wq-note__text" v-html="renderAnswer(q.note)"></div>
                                 </div>
                             </div>
                         </div>
@@ -319,9 +366,12 @@
                     </div>
 
                     <div class="field">
-                        <label class="field-label">我的答案</label>
+                        <label class="field-label">
+                            首次作答（收录时）
+                            <span class="field-hint">重做记录不会覆盖这里</span>
+                        </label>
                         <textarea v-model="form.my_answer" class="textarea" rows="2"
-                            placeholder="你当时的作答"></textarea>
+                            placeholder="收录这道题时的原始作答"></textarea>
                     </div>
 
                     <div class="field">
@@ -397,6 +447,7 @@ import { useWrongQuestionsResolve } from '@/composables/useWrongQuestionsResolve
 import { useKatex } from '@/composables/useKatex'
 import { useImageEmbed } from '@/composables/useImageEmbed'
 import { renderMarkdownTable } from '@/utils/questionText'
+import { renderAnswerHtml } from '@/utils/answerText'
 import { showToast } from '@/utils/toast'
 import CountUp from '@/components/ui/CountUp.vue'
 
@@ -423,15 +474,15 @@ function renderQuestionText(text) {
     return processMarkdown(renderMarkdownTable(text)).replace(/\n/g, '<br>')
 }
 
-/** 详情文本安全渲染：转义 HTML 防注入，换行转 <br>，$...$ 公式由 KaTeX 渲染 */
-function safeText(text) {
-    return String(text ?? '')
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;')
-        .replace(/\n/g, '<br>')
+/** 作答/参考答案渲染：转义后复用题干的图片、表格与公式渲染 */
+function renderAnswer(text) {
+    return renderAnswerHtml(text, processMarkdown)
+}
+
+/** 题干是否被预览截断（列表折叠时显示预览，展开后显示全文） */
+function questionTruncated(q) {
+    const resolved = resolvedOf(q)
+    return Boolean(resolved.questionPreview) && resolved.questionPreview !== resolved.questionText
 }
 
 // 列表/模态框内容变化后渲染数学公式
@@ -590,6 +641,14 @@ function formatDate(dateStr) {
     if (isNaN(d)) return ''
     const pad = n => String(n).padStart(2, '0')
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+
+function formatDateTime(dateStr) {
+    if (!dateStr) return ''
+    const d = new Date(dateStr)
+    if (isNaN(d)) return ''
+    const pad = n => String(n).padStart(2, '0')
+    return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
 // ========== 掌握切换 ==========
@@ -1201,6 +1260,37 @@ watch([filteredQuestions, expandedId, modalVisible], () => {
     transform: rotate(-1.5deg);
 }
 
+.wq-redo-times {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: 6px;
+    padding: 2px 8px;
+    border: 1.5px solid var(--cobalt);
+    border-radius: 6px;
+    color: var(--cobalt);
+    background: var(--paper-1);
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+/* 长题干折叠提示（展开后显示全文） */
+.wq-expand-hint {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 6px;
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--cobalt);
+    font-size: 0.76rem;
+    font-weight: 700;
+    cursor: pointer;
+}
+
 .wq-chev {
     color: var(--text-3);
     font-size: 0.78rem;
@@ -1358,6 +1448,141 @@ watch([filteredQuestions, expandedId, modalVisible], () => {
     font-size: 0.92rem;
     line-height: 1.72;
     word-break: break-word;
+}
+
+.wq-compare__hint {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 10px 2px 0;
+    color: var(--text-3);
+    font-size: 0.74rem;
+}
+
+/* 重做记录：与首次作答视觉分离，避免「我的答案」被误读成最新一次 */
+.wq-attempts {
+    margin-top: 16px;
+    padding: 12px 14px 14px;
+    border: 1.5px dashed var(--line-strong);
+    border-radius: var(--r-sm);
+    background: var(--paper-2);
+}
+
+.wq-attempts__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.wq-attempts__title {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.8rem;
+    font-weight: 800;
+    color: var(--ink);
+}
+
+.wq-attempts__count {
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    color: var(--text-2);
+}
+
+.wq-attempts__empty {
+    margin-top: 8px;
+    color: var(--text-3);
+    font-size: 0.78rem;
+}
+
+.wq-attempts__list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 10px 0 0;
+    padding: 0;
+    list-style: none;
+    max-height: 280px;
+    overflow-y: auto;
+}
+
+.wq-attempt {
+    padding: 8px 10px 10px;
+    border: 1.5px solid var(--line-strong);
+    border-left-width: 5px;
+    border-radius: 6px;
+    background: var(--paper-1);
+}
+
+.wq-attempt.is-correct {
+    border-left-color: var(--green);
+}
+
+.wq-attempt.is-wrong {
+    border-left-color: var(--vermilion);
+}
+
+.wq-attempt__meta {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.wq-attempt__result {
+    padding: 1px 8px;
+    border-radius: 999px;
+    font-size: 0.7rem;
+    font-weight: 800;
+}
+
+.wq-attempt.is-correct .wq-attempt__result {
+    background: var(--lime);
+    color: var(--ink);
+}
+
+.wq-attempt.is-wrong .wq-attempt__result {
+    background: color-mix(in srgb, var(--vermilion) 16%, var(--paper-1));
+    color: var(--vermilion);
+}
+
+.wq-attempt__time {
+    color: var(--text-3);
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+}
+
+.wq-attempt__answer {
+    margin-top: 6px;
+    color: var(--ink);
+    font-size: 0.85rem;
+    line-height: 1.65;
+    word-break: break-word;
+}
+
+.wq-attempt__answer :deep(img),
+.wq-compare__text :deep(img) {
+    max-width: 100%;
+    margin: 6px 0;
+    border: 1.5px solid var(--ink);
+    border-radius: var(--r-xs);
+}
+
+.wq-attempt__answer :deep(table),
+.wq-compare__text :deep(table) {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 6px 0;
+    font-size: 0.82rem;
+}
+
+.wq-attempt__answer :deep(th),
+.wq-attempt__answer :deep(td),
+.wq-compare__text :deep(th),
+.wq-compare__text :deep(td) {
+    border: 1px solid var(--line-strong);
+    padding: 4px 8px;
 }
 
 .wq-notes {

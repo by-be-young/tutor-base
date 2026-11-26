@@ -77,6 +77,7 @@
 | 429 | `rate_limited` | 公开认证操作超过来源地址短时频率限制；按 `Retry-After` 重试 |
 | 404 | `resource_not_found` | 在授权范围内资源不存在 |
 | 409 | `state_conflict` | 当前状态不允许该操作 |
+| 409 | `password_unchanged` | 修改密码时新密码与当前密码相同 |
 | 409 | `username_conflict` | 注册或创建账户时用户名已被占用（不公开具体用户名） |
 | 409 | `learner_already_claimed` | 学习者已被其他管理员认领；认领或删除前需由原认领管理员先取消认领 |
 | 403 | `learner_not_claimed` | 当前管理员不是该学习者的认领人；查看详情、设置密码、进入账号、删除均拒绝 |
@@ -116,7 +117,7 @@
 | POST | `/sessions` | public | 用户名/密码登录并创建 session |
 | GET | `/session` | account | 返回当前 Account 投影，并刷新 CSRF cookie |
 | DELETE | `/session` | account | 注销当前 session |
-| PUT | `/password` | account | 校验当前密码后修改密码；撤销除当前会话外的所有会话 |
+| PUT | `/password` | account | 校验当前密码后修改密码；撤销除当前会话外的所有会话；新旧密码相同返回 `409 password_unchanged` |
 
 所有密码（注册、激活、改密、管理员重置）长度约束统一为 6～128 个字符。
 
@@ -139,7 +140,7 @@
 | PUT | `/admin/articles/{articleId}/answer-keys` | administrator | 创建或替换该文章的参考答案集合；非我的课件拒绝写 |
 | GET | `/admin/articles/{articleId}/study-state?learnerId=` | administrator | 查询指定学习者的文章作答与答案；非我的课件返回 403 |
 | GET | `/admin/learners/{learnerId}/study-progress` | administrator | 查询指定学习者在“我的课件”内的作答进度，且只含该学员已授权文章 |
-| PUT | `/admin/articles/{articleId}/learners/{learnerId}/submissions/{questionKey}/review` | administrator | 保存人工批阅结果；非我的课件返回 403 |
+| PUT | `/admin/articles/{articleId}/learners/{learnerId}/submissions/{questionKey}/review` | administrator | 保存人工批阅结果；非我的课件返回 403；改判为非 `wrong` 时软删除该题自动收录的错题条目，手动条目保留 |
 
 ### Wrong Book
 
@@ -147,18 +148,22 @@
 | --- | --- | --- | --- |
 | GET | `/wrong-book` | learner | 查询当前学习者的未移除错题条目 |
 | POST | `/wrong-book/entries` | learner | 手动收集一道题；已有未移除条目返回冲突 |
-| PATCH | `/wrong-book/entries/{entryId}` | owner | 修改错因、笔记或掌握状态 |
+| PATCH | `/wrong-book/entries/{entryId}` | owner | 修改错因、笔记或掌握状态（不接受 `wrongCount`，次数只能由作答/重做事件递增） |
+| POST | `/wrong-book/entries/{entryId}/attempts` | owner | 记录一次错题重做；只写 `wrong_question_attempts`，判 `wrong` 时次数 +1 并退回未掌握，不覆盖 `myAnswer` |
 | DELETE | `/wrong-book/entries/{entryId}` | owner | 按来源语义软删除或硬删除条目 |
+
+- 教师把作答改判为 `correct` / `partial` 时，同事务软删除该来源题的自动收录条目；`is_manual=true` 的手动条目不受影响，再次答错时自动条目会复活。
 
 ### Check-in
 
 | Method | Path | Auth | 语义 |
 | --- | --- | --- | --- |
-| GET | `/checkins?year=&month=` | learner | 返回指定自然月（Asia/Shanghai）的签到日期、本月次数、今日状态与奖励规则 |
+| GET | `/checkins?year=&month=` | learner | 返回指定自然月（Asia/Shanghai）的签到日期、本月次数、今日状态、奖励规则与跨月连续签到天数 `streak` |
 | POST | `/checkins` | learner | 执行当日签到；同日重复调用幂等返回 `alreadyCheckedIn`，不重复加分；第 7、14 次签到额外 +100 积分 |
 
 - 「今日」以服务端 Asia/Shanghai 时区判定；月度统计按自然月（每月 1 日重置）。
-- 签到记录与积分由服务端写入 `public.daily_check_in` / `public.user_points`，客户端不得直接写表。
+- 签到记录与积分由服务端写入 `public.daily_check_in` / `public.user_points`，客户端不得直接写表；同日并发签到用 `ON CONFLICT DO NOTHING` 判定胜者，落败请求回读已有记录，避免 Postgres 事务因唯一键异常进入 aborted 状态。
+- `streak` 从服务端今日（今日未签则从昨日）向前逐日回溯，跨自然月有效，不受 `year/month` 参数影响。
 - 当前账户无 `learnerId`（如未关联学习者的管理员）调用返回 `403 learner_context_required`。
 
 ### Rewards

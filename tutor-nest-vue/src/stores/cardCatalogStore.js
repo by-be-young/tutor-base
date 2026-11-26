@@ -5,6 +5,9 @@ import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { rewardGateway } from '@/gateways/rewardGateway'
 
+// 抽卡价格以服务端 /rewards/catalog 为准；接口未返回时回退到产品固定价 80 分/抽。
+const DEFAULT_DRAW_COST = 80
+
 const BASE_URL = import.meta.env.BASE_URL || '/'
 
 /** 站内相对图片路径补全 BASE_URL；外链/内联图片保持原样 */
@@ -58,7 +61,7 @@ function normalizeSet(raw) {
 export const useCardCatalogStore = defineStore('cardCatalog', () => {
   const sets = ref([])
   const currentUp = ref(null)
-  const drawCost = ref(0)
+  const drawCost = ref(DEFAULT_DRAW_COST)
   const rareRate = ref(0)
   const upRateWhenRare = ref(0)
   const totalCards = ref(0)
@@ -104,7 +107,7 @@ export const useCardCatalogStore = defineStore('cardCatalog', () => {
     const rawSets = Array.isArray(data?.sets) ? data.sets : []
     sets.value = rawSets.map(normalizeSet).filter(set => set.key)
     currentUp.value = normalizeUp(data?.currentUp)
-    drawCost.value = Number(data?.drawCost) || 0
+    drawCost.value = Number(data?.drawCost) || DEFAULT_DRAW_COST
     rareRate.value = Number(data?.rareRate) || 0
     upRateWhenRare.value = Number(data?.upRateWhenRare) || 0
     totalCards.value = Number(data?.totalCards) || sets.value.reduce((sum, set) => sum + set.cardCount, 0)

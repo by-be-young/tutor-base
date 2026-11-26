@@ -177,22 +177,8 @@ const grid = computed(() => {
 /** 当月已签到日期集合（后端只返回当月日期） */
 const checkedDays = computed(() => new Set(checkinStore.dates.map(d => Number(d.slice(8, 10)))))
 
-/** 本月连续签到天数：从今日（未签则从昨日）向前连续计数，仅在已加载月份内计算 */
-const streak = computed(() => {
-    if (!checkinStore.today || !checkinStore.dates.length) return 0
-    const daySet = new Set(checkinStore.dates)
-    const cursor = new Date(`${checkinStore.today}T00:00:00`)
-    if (!daySet.has(checkinStore.today)) cursor.setDate(cursor.getDate() - 1)
-    let count = 0
-    while (count < 31) {
-        if (cursor.getFullYear() !== checkinStore.year || cursor.getMonth() + 1 !== checkinStore.month) break
-        const iso = `${cursor.getFullYear()}-${String(cursor.getMonth() + 1).padStart(2, '0')}-${String(cursor.getDate()).padStart(2, '0')}`
-        if (!daySet.has(iso)) break
-        count += 1
-        cursor.setDate(cursor.getDate() - 1)
-    }
-    return count
-})
+/** 连续签到天数由后端跨月统计；切换月份查看日历时也不会变成 0 */
+const streak = computed(() => checkinStore.streak)
 
 /** 下一次签到是否命中额外奖励节点（第 7/14 次） */
 const nextBonus = computed(() =>

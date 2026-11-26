@@ -141,7 +141,30 @@ class CheckInHttpContractTest {
                 .andExpect(jsonPath("$.today").value("2026-08-20"))
                 .andExpect(jsonPath("$.pointsPerCheckIn").value(100))
                 .andExpect(jsonPath("$.bonusMilestones[0]").value(7))
-                .andExpect(jsonPath("$.bonusMilestones[1]").value(14));
+                .andExpect(jsonPath("$.bonusMilestones[1]").value(14))
+                .andExpect(jsonPath("$.streak").value(1));
+    }
+
+    @Test
+    void streakCountsAcrossMonthBoundary() throws Exception {
+        seedCheckIns(5,
+                "2026-07-31",
+                "2026-08-01", "2026-08-02", "2026-08-03", "2026-08-04", "2026-08-05",
+                "2026-08-06", "2026-08-07", "2026-08-08", "2026-08-09", "2026-08-10",
+                "2026-08-11", "2026-08-12", "2026-08-13", "2026-08-14", "2026-08-15",
+                "2026-08-16", "2026-08-17", "2026-08-18", "2026-08-19");
+        Cookie learnerCookie = login(csrf(null), "Alice", "Learner-password-2026");
+
+        // 今日（8/20）尚未签到，连续天数应从昨日 8/19 向前跨月回溯到 7/31，共 20 天
+        mockMvc.perform(get("/api/v1/checkins?year=2026&month=8").cookie(learnerCookie))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.todayCheckedIn").value(false))
+                .andExpect(jsonPath("$.streak").value(20));
+
+        // 查看 7 月日历时，streak 仍是「相对今天」的全局连续天数，不随展示月份变化
+        mockMvc.perform(get("/api/v1/checkins?year=2026&month=7").cookie(learnerCookie))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.streak").value(20));
     }
 
     @Test

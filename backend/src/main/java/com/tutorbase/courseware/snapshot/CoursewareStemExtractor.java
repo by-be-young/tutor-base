@@ -14,14 +14,15 @@ import java.util.regex.Pattern;
  *   <li>{@code 【题干N】} 之后、下一个占位符/题干标记/独占一行的 {@code ---} 之前；</li>
  *   <li>{@code 【题干N-M】} 的共享材料适用于 N..M 的每一题；</li>
  *   <li>丢弃空行、{@code #} 标题、{@code >} 引用前缀、{@code **} 加粗标记；</li>
- *   <li>超过 400 字符按行截断。</li>
+ *   <li>保留完整题干（长材料/语法填空段落可达数百字），仅超过 8000 字时按行截断兜底。</li>
  * </ul>
  */
 public final class CoursewareStemExtractor {
 
     private static final Pattern STEM_TOKEN = Pattern.compile("【题干\\s*(\\d+)(?:\\s*-\\s*(\\d+))?\\s*】");
     private static final Pattern ANSWER_TOKEN = Pattern.compile("【@(\\d*)】");
-    private static final int MAX_LENGTH = 400;
+    /** 错题本卡片预览按 400 字截断；这里保存全文，避免训练时题干被截断。 */
+    private static final int MAX_LENGTH = 8000;
 
     private CoursewareStemExtractor() {
     }

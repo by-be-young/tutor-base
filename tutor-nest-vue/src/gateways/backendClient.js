@@ -107,6 +107,10 @@ export const backendClient = {
   requestText,
   requestBlob,
   requestForm,
+  /** 提前拿到 CSRF token，保证页面离开时的 keepalive 保存不再先发一次普通请求。 */
+  prefetchCsrfToken() {
+    return getCsrfToken().catch(() => null)
+  },
   clearCsrfToken() {
     csrfToken = null
   }

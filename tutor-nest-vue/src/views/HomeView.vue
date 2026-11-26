@@ -69,7 +69,7 @@
 
           <span class="sticker sticker--1"><i class="fas fa-star" aria-hidden="true"></i> 稀有卡池</span>
           <span class="sticker sticker--2"><i class="fas fa-fire" aria-hidden="true"></i> 连续签到</span>
-          <span class="sticker sticker--3"><i class="fas fa-bolt" aria-hidden="true"></i> 200 分一抽</span>
+          <span class="sticker sticker--3"><i class="fas fa-bolt" aria-hidden="true"></i> {{ catalogStore.drawCost }} 分一抽</span>
         </div>
       </section>
 
@@ -260,11 +260,11 @@
 
           <div class="dash-hero__actions">
             <button type="button" class="btn btn--primary" @click="continueLearning">
-              <i class="fas fa-play" aria-hidden="true"></i> {{ todoList.length ? '继续学习' : '去任务中心' }}
+              <i class="fas fa-play" aria-hidden="true"></i> {{ todoList.length ? '继续学习' : (unmasteredCount > 0 ? '去错题本' : '去任务中心') }}
             </button>
             <button type="button" class="btn btn--soft" :disabled="checkinStore.todayCheckedIn" @click="openCheckin">
               <i :class="checkinStore.todayCheckedIn ? 'fas fa-check' : 'fas fa-calendar-check'" aria-hidden="true"></i>
-              {{ checkinStore.todayCheckedIn ? '今日已签到' : '签到 +100' }}
+              {{ checkinStore.todayCheckedIn ? '今日已签到' : `签到 +${checkinStore.pointsPerCheckIn}` }}
             </button>
             <router-link to="/wrong-questions" class="btn btn--ghost">
               <i class="fas fa-book-medical" aria-hidden="true"></i> 错题本
@@ -603,21 +603,8 @@ const recentArticles = computed(() => {
     .slice(0, 3)
 })
 
-const streak = computed(() => {
-  if (!checkinStore.dates.length) return 0
-  const checked = new Set(checkinStore.dates)
-  const cursor = new Date()
-  const todayKey = formatDateKey(cursor)
-  if (!checked.has(todayKey)) cursor.setDate(cursor.getDate() - 1)
-  let count = 0
-  while (count < 366) {
-    const key = formatDateKey(cursor)
-    if (!checked.has(key)) break
-    count += 1
-    cursor.setDate(cursor.getDate() - 1)
-  }
-  return count
-})
+/** 连续签到天数由后端跨月统计，前端不再只靠当月日期推算 */
+const streak = computed(() => checkinStore.streak)
 
 const levelInfo = computed(() => levelFromPoints(tasksStore.lifetimePoints))
 const totalOwnedCards = computed(() =>
@@ -684,13 +671,6 @@ function subjectMeta(name) {
 
 function asset(path) {
   return `${base}${path.replace(/^\//, '')}`
-}
-
-function formatDateKey(date) {
-  const year = date.getFullYear()
-  const month = String(date.getMonth() + 1).padStart(2, '0')
-  const day = String(date.getDate()).padStart(2, '0')
-  return `${year}-${month}-${day}`
 }
 
 async function loadPublicData() {
@@ -858,6 +838,10 @@ function openCheckin() {
 function continueLearning() {
   if (todoList.value.length) {
     router.push(`/blog/${todoList.value[0].articleId}`)
+    return
+  }
+  if (unmasteredCount.value > 0) {
+    router.push('/wrong-questions')
     return
   }
   router.push('/tasks')

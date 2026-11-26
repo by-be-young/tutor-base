@@ -108,6 +108,33 @@ class LearningAndWrongBookHttpContractTest {
     }
 
     @Test
+    void correctingAutoCollectedWrongAnswerRemovesItFromWrongBook() throws Exception {
+        Cookie learner = login("Alice", "Learner-password-2026");
+        mvc.perform(put("/api/v1/articles/10/submissions/q1").cookie(learner)
+                        .header("X-CSRF-TOKEN", csrf(learner))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"answerText\":\"41\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.reviewResult").value("wrong"));
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM public.wrong_questions WHERE student_id=5 AND NOT removed",
+                Long.class)).isEqualTo(1);
+
+        Cookie admin = login("young", "Admin-password-2026");
+        mvc.perform(put("/api/v1/admin/articles/10/learners/5/submissions/q1/review")
+                        .cookie(admin).header("X-CSRF-TOKEN", csrf(admin))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"result\":\"correct\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.reviewResult").value("correct"));
+
+        mvc.perform(get("/api/v1/wrong-book").cookie(learner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(0));
+        assertThat(jdbc.queryForObject(
+                "SELECT removed FROM public.wrong_questions WHERE student_id=5",
+                Boolean.class)).isTrue();
+    }
+
+    @Test
     void learnerCannotAccessUngrantedArticleOrResubmitReviewedAnswer() throws Exception {
         Cookie learner = login("Alice", "Learner-password-2026");
         mvc.perform(get("/api/v1/articles/99/study-state").cookie(learner))
@@ -142,6 +169,62 @@ class LearningAndWrongBookHttpContractTest {
         mvc.perform(patch("/api/v1/wrong-book/entries/" + bobEntry).cookie(alice).header("X-CSRF-TOKEN", csrf(alice))
                         .contentType(MediaType.APPLICATION_JSON).content("{\"note\":\"stolen\"}"))
                 .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("wrong_book_entry_not_found"));
+    }
+
+    @Test
+    void learnerCanRecordRedoAttemptsWithoutOverwritingFirstAnswer() throws Exception {
+        Cookie alice = login("Alice", "Learner-password-2026");
+        String csrf = csrf(alice);
+        MvcResult created = mvc.perform(post("/api/v1/wrong-book/entries").cookie(alice)
+                        .header("X-CSRF-TOKEN", csrf).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"sourceArticleId\":10,\"sourceQuestionId\":\"q1\",\"myAnswer\":\"first\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.wrongCount").value(1))
+                .andExpect(jsonPath("$.attemptCount").value(0))
+                .andReturn();
+        long entryId = json.readTree(created.getResponse().getContentAsString()).get("id").asLong();
+
+        mvc.perform(post("/api/v1/wrong-book/entries/" + entryId + "/attempts").cookie(alice)
+                        .header("X-CSRF-TOKEN", csrf).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"answerText\":\"redo-1\",\"result\":\"wrong\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.myAnswer").value("first"))
+                .andExpect(jsonPath("$.wrongCount").value(2))
+                .andExpect(jsonPath("$.attemptCount").value(1))
+                .andExpect(jsonPath("$.attempts[0].answerText").value("redo-1"))
+                .andExpect(jsonPath("$.attempts[0].result").value("wrong"));
+
+        mvc.perform(patch("/api/v1/wrong-book/entries/" + entryId).cookie(alice)
+                        .header("X-CSRF-TOKEN", csrf).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"mastered\":true}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.mastered").value(true));
+
+        mvc.perform(post("/api/v1/wrong-book/entries/" + entryId + "/attempts").cookie(alice)
+                        .header("X-CSRF-TOKEN", csrf).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"answerText\":\"redo-2\",\"result\":\"wrong\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.wrongCount").value(3))
+                .andExpect(jsonPath("$.mastered").value(false))
+                .andExpect(jsonPath("$.attemptCount").value(2))
+                .andExpect(jsonPath("$.attempts[0].answerText").value("redo-2"));
+
+        mvc.perform(post("/api/v1/wrong-book/entries/" + entryId + "/attempts").cookie(alice)
+                        .header("X-CSRF-TOKEN", csrf).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"answerText\":\"redo-3\",\"result\":\"correct\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.myAnswer").value("first"))
+                .andExpect(jsonPath("$.wrongCount").value(3))
+                .andExpect(jsonPath("$.attemptCount").value(3))
+                .andExpect(jsonPath("$.attempts[0].answerText").value("redo-3"))
+                .andExpect(jsonPath("$.attempts[0].result").value("correct"));
+
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM public.wrong_question_attempts
+                WHERE wrong_question_id=? AND student_id=5
+                """, Long.class, entryId)).isEqualTo(3);
+        assertThat(jdbc.queryForObject("SELECT my_answer FROM public.wrong_questions WHERE id=?",
+                String.class, entryId)).isEqualTo("first");
     }
 
     @Test

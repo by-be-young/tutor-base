@@ -6,9 +6,9 @@ export const learningGateway = {
   getLearnerState(articleId) {
     return backendClient.request(`/articles/${segment(articleId)}/study-state`)
   },
-  submit(articleId, questionId, answerText) {
+  submit(articleId, questionId, answerText, options = {}) {
     return backendClient.request(`/articles/${segment(articleId)}/submissions/${segment(questionId)}`, {
-      method: 'PUT', body: { answerText }
+      method: 'PUT', body: { answerText }, keepalive: options.keepalive === true
     })
   },
   getAnswerKeys(articleId) {
@@ -26,9 +26,9 @@ export const learningGateway = {
   getAdministratorProgress(learnerId) {
     return backendClient.request(`/admin/learners/${segment(learnerId)}/study-progress`)
   },
-  replaceAnswerKeys(articleId, items) {
+  replaceAnswerKeys(articleId, items, options = {}) {
     return backendClient.request(`/admin/articles/${segment(articleId)}/answer-keys`, {
-      method: 'PUT', body: { items }
+      method: 'PUT', body: { items }, keepalive: options.keepalive === true
     })
   },
   getAdministratorState(articleId, learnerId) {

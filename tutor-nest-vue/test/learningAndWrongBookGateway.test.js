@@ -43,6 +43,18 @@ test('wrong-book mutation never sends a learner id', async () => {
   })
 })
 
+test('wrong-book redo attempt posts answer and result without learner id', async () => {
+  backendClient.clearCsrfToken()
+  const requests = await capture([
+    jsonResponse(200, { token: 'attempt-csrf' }),
+    jsonResponse(200, { id: 7, attempts: [] })
+  ], () => wrongBookGateway.recordAttempt(7, 'redo answer', 'wrong'))
+
+  assert.equal(requests[1].url.endsWith('/wrong-book/entries/7/attempts'), true)
+  assert.deepEqual(JSON.parse(requests[1].options.body), { answerText: 'redo answer', result: 'wrong' })
+  assert.equal(requests[1].options.headers['X-CSRF-TOKEN'], 'attempt-csrf')
+})
+
 async function capture(responses, action) {
   const requests = []
   const originalFetch = globalThis.fetch

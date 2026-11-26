@@ -33,3 +33,23 @@ a,
     padding: 0 2rem;
   }
 }
+
+/* ==========================================================================
+   阅读器题目定位（错题本/训练舱「跳转原文 ?q=题号」）
+   `.question-card` 由 JS 动态插入，scoped 样式命中不到，故放在全局样式里。
+   ========================================================================== */
+.question-card {
+    scroll-margin-top: 96px;
+}
+
+.question-card.is-route-target {
+    outline: 3px solid var(--vermilion);
+    outline-offset: 4px;
+    box-shadow: 0 0 0 9px rgba(237, 75, 42, 0.12);
+    animation: route-question-pulse 1.1s ease-in-out 2;
+}
+
+@keyframes route-question-pulse {
+    0%, 100% { outline-color: var(--vermilion); }
+    50% { outline-color: var(--butter); }
+}

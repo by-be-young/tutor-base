@@ -778,7 +778,7 @@ P4 把写入补齐：
 
 | 位置 | 行为 |
 | --- | --- |
-| `CoursewareStemExtractor` | 按格式规范抽题干：`【题干N】` 到下一个标记/`---`；`【题干N-M】` 共享材料 + 各自小问；去 `>`/`#`/`**`；≤400 字按行截断 |
+| `CoursewareStemExtractor` | 按格式规范抽题干：`【题干N】` 到下一个标记/`---`；`【题干N-M】` 共享材料 + 各自小问；去 `>`/`#`/`**`；保存全文（仅 >8000 字兜底截断），列表卡片预览另按 400 字截断 |
 | `CoursewareSnapshotResolver` | `legacy_article_id` 优先、回落 `article_id`，解析到当前版本的 `teacherAccountId/releaseId/subject/markdown` |
 | 作答写入 | `article_question_submissions` 同批写 `stem_snapshot`/`answer_snapshot`；冲突更新用 `COALESCE` 保留已有快照 |
 | 错题写入 | `wrong_questions` 同批写 `stem_snapshot`/`subject` |

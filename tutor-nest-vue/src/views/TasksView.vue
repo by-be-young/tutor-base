@@ -572,30 +572,8 @@ function formatRotatesAt(value) {
 const nextBonus = computed(() =>
     checkinStore.bonusMilestones.find(m => m > checkinStore.monthCount) ?? null)
 
-/** 本月连续签到天数（已加载月份内、从服务端今日/昨日向前连续计数） */
-const streak = computed(() => {
-    if (!checkinStore.today || !checkinStore.dates.length) return 0
-    const daySet = new Set(checkinStore.dates)
-    const cursor = new Date(`${checkinStore.today}T00:00:00`)
-    if (!daySet.has(checkinStore.today)) cursor.setDate(cursor.getDate() - 1)
-    let count = 0
-    while (count < 31) {
-        if (!checkinStore.year || !checkinStore.month) break
-        if (cursor.getFullYear() !== checkinStore.year || cursor.getMonth() + 1 !== checkinStore.month) break
-        const iso = formatDate(cursor)
-        if (!daySet.has(iso)) break
-        count += 1
-        cursor.setDate(cursor.getDate() - 1)
-    }
-    return count
-})
-
-function formatDate(date) {
-    const y = date.getFullYear()
-    const m = String(date.getMonth() + 1).padStart(2, '0')
-    const d = String(date.getDate()).padStart(2, '0')
-    return `${y}-${m}-${d}`
-}
+/** 连续签到天数由后端跨月统计，避免每月 1 日被截断为 0 */
+const streak = computed(() => checkinStore.streak)
 
 /** 本月签到微缩日历：周一开头，已签到 / 今日高亮 */
 const miniCalendar = computed(() => {

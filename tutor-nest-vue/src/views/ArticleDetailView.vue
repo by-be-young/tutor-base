@@ -168,7 +168,7 @@
                                 class="answer-sheet-cell" :class="'cell-' + q.status"
                                 :title="`第${q.localIndex}题: ${q.statusLabel}`"
                                 :aria-label="`第${q.localIndex}题，${q.statusLabel}，跳转到该章节`"
-                                @click="scrollToHeading(section.headingId)">
+                                @click="scrollToQuestion(q.questionId, section.headingId)">
                                 {{ q.localIndex }}
                             </button>
                         </div>
@@ -276,6 +276,7 @@ import { useKatex } from '@/composables/useKatex'
 import { useImageEmbed } from '@/composables/useImageEmbed'
 import { useDrawingInDetail } from '@/composables/useDrawing'
 import { learningGateway } from '@/gateways/learningGateway'
+import { backendClient } from '@/gateways/backendClient'
 import { showToast } from '@/utils/toast'
 import { createCoursewarePdf, prefersClientPdf, canUseBrowserPrint, formatFileSize } from '@/utils/coursewarePdf'
 import { loadArticleMarkdown } from '@/utils/articleContent'
@@ -834,11 +835,16 @@ function createPill(text, className = '') {
     return span
 }
 
+function questionAnchorId(questionId) {
+    return `q-${encodeURIComponent(String(questionId))}`
+}
+
 function renderStudySlot(questionId, index) {
     const isPreview = currentMode.value === 'preview'
     const wrapper = document.createElement('div')
     wrapper.className = 'question-card question-card-study'
     wrapper.dataset.questionId = questionId
+    wrapper.id = questionAnchorId(questionId)
 
     const textarea = document.createElement('textarea')
     textarea.className = 'question-textarea question-textarea-study'
@@ -924,6 +930,7 @@ function renderReviewSlot(questionId, index) {
     const wrapper = document.createElement('div')
     wrapper.className = 'question-card question-card-review'
     wrapper.dataset.questionId = questionId
+    wrapper.id = questionAnchorId(questionId)
 
     const numberBadge = createPill(`第 ${index} 题`, 'is-number')
     wrapper.appendChild(numberBadge)
@@ -989,6 +996,7 @@ function renderAnswerSlot(questionId, index) {
     const wrapper = document.createElement('div')
     wrapper.className = 'question-card question-card-answer'
     wrapper.dataset.questionId = questionId
+    wrapper.id = questionAnchorId(questionId)
 
     const numberBadge = createPill(`第 ${index} 题`, 'is-number')
     wrapper.appendChild(numberBadge)
@@ -1163,6 +1171,75 @@ function scrollToHeading(headingId) {
     closeAnswerSheet()
 }
 
+/**
+ * 跳转到具体题目卡片（不是章节顶部）。
+ * 错题本 / 训练舱的「跳转原文」都带 ?q=题号，靠它精准落到题卡。
+ */
+function scrollToQuestion(questionId, fallbackHeadingId = null) {
+    const node = slotNodes.value.get(String(questionId))?.wrapper
+    if (!node) {
+        scrollToHeading(fallbackHeadingId)
+        return
+    }
+    closeToc()
+    closeAnswerSheet()
+    // 题卡只包含作答框；题干（含材料/选项/图片）在题卡上方。
+    // 有「第 N 题」题干标记时以它为准，否则退回题卡本身。
+    const stem = findStemAnchor(questionId)
+    focusQuestionNode(stem || node, node)
+}
+
+/** 找到 questionId 对应的题干标记：题卡上方最近的「第 N 题」，遇到上一题题卡即停止 */
+function findStemAnchor(questionId) {
+    const node = slotNodes.value.get(String(questionId))?.wrapper
+    if (!node) return null
+    let current = node
+    while (current && current !== document.body) {
+        let sibling = current.previousElementSibling
+        while (sibling) {
+            if (sibling.classList?.contains('question-card')) return null
+            const label = sibling.matches?.('.stem-label')
+                ? sibling
+                : sibling.querySelector?.('.stem-label')
+            if (label) return label.closest('p') || label.parentElement
+            sibling = sibling.previousElementSibling
+        }
+        current = current.parentElement
+        if (current?.classList?.contains('detail-body')) break
+    }
+    return null
+}
+
+function focusQuestionNode(node, highlightNode = node) {
+    const offset = getStickyChromeOffset()
+    const align = () => {
+        const rect = node.getBoundingClientRect()
+        window.scrollBy({ top: rect.top - offset, behavior: 'smooth' })
+    }
+    align()
+    // 图片/公式把题卡撑高后，第一次滚动可能偏上；600ms 后按最终高度再对齐一次
+    window.setTimeout(() => {
+        const rect = node.getBoundingClientRect()
+        if (Math.abs(rect.top - offset) > 48) align()
+    }, 600)
+
+    node.classList.add('is-route-target')
+    highlightNode.classList.add('is-route-target')
+    window.clearTimeout(focusQuestionNode.timer)
+    focusQuestionNode.timer = window.setTimeout(() => {
+        node.classList.remove('is-route-target')
+        highlightNode.classList.remove('is-route-target')
+    }, 3200)
+}
+
+/** 进入阅读器时若带 ?q=题号，等题卡渲染完成后精准定位并短暂高亮 */
+function focusQuestionFromRoute() {
+    const questionId = route.query.q
+    if (!questionId) return
+    const node = slotNodes.value.get(String(questionId))?.wrapper
+    if (node) focusQuestionNode(findStemAnchor(questionId) || node, node)
+}
+
 function toggleTocH1(idx) {
     expandedTocH1.value = expandedTocH1.value === idx ? null : idx
 }
@@ -1234,7 +1311,7 @@ async function handleAddToWrongBook(questionId, btn) {
 }
 
 // ========== 数据持久化 ==========
-async function persistStudyAnswers({ silent = false, targetQuestionId = null } = {}) {
+async function persistStudyAnswers({ silent = false, targetQuestionId = null, keepalive = false } = {}) {
     if (isSubmitting.value) return false
     isSubmitting.value = true
 
@@ -1266,7 +1343,7 @@ async function persistStudyAnswers({ silent = false, targetQuestionId = null } =
         }
 
         await Promise.all(rows.map(row => learningGateway.submit(
-            blogId.value, row.question_id, row.answer_text)))
+            blogId.value, row.question_id, row.answer_text, { keepalive })))
         loadedStudyState = null
 
         if (!silent) setFabStatus(true, '提交成功！')
@@ -1276,7 +1353,7 @@ async function persistStudyAnswers({ silent = false, targetQuestionId = null } =
     }
 }
 
-async function persistAnswerKeys({ silent = false } = {}) {
+async function persistAnswerKeys({ silent = false, keepalive = false } = {}) {
     if (isSubmitting.value) return false
     isSubmitting.value = true
 
@@ -1316,7 +1393,7 @@ async function persistAnswerKeys({ silent = false } = {}) {
             questionId: row.question_id,
             answerText: row.answer_text,
             autoGrade: row.auto_grade
-        })))
+        })), { keepalive })
 
         if (!silent) setFabStatus(true, '保存成功！')
         return true
@@ -1604,6 +1681,10 @@ async function loadContent() {
         await nextTick()
         initializeQuestionSlots()
 
+        // 7.1 从错题本/训练舱带 ?q=题号进入时，精准定位到该题并高亮
+        await nextTick()
+        focusQuestionFromRoute()
+
         // 8. 为 h1/h2 注入 ID 并构建目录数据
         if (detailBodyRef.value) {
             tocData.value = setupHeadingIds(detailBodyRef.value)
@@ -1802,22 +1883,54 @@ function handleBreakpointChange(e) {
 }
 
 // ========== 页面关闭前自动保存 ==========
-function handlePageHide() {
+let autoSavePromise = null
+let lastAutoSaveAt = 0
+
+function autoSaveCurrentMode() {
+    if (autoSavePromise || isSubmitting.value) return
+    const now = Date.now()
+    if (now - lastAutoSaveAt < 1000) return
+    lastAutoSaveAt = now
+
+    let task = Promise.resolve(false)
     if (currentMode.value === 'study') {
-        persistStudyAnswers({ silent: true })
+        task = persistStudyAnswers({ silent: true, keepalive: true })
     } else if (currentMode.value === 'answer') {
-        persistAnswerKeys({ silent: true })
+        task = persistAnswerKeys({ silent: true, keepalive: true })
     }
+
+    autoSavePromise = task
+        .catch(() => {
+            lastAutoSaveAt = 0
+            return false
+        })
+        .finally(() => {
+            autoSavePromise = null
+        })
+}
+
+function handlePageHide() {
+    autoSaveCurrentMode()
+}
+
+function handleVisibilityChange() {
+    if (document.visibilityState === 'hidden') autoSaveCurrentMode()
 }
 
 // ========== 路由监听 ==========
 watch(
     () => [route.params.id, route.query.mode, route.query.studentId],
     () => {
+        autoSaveCurrentMode()
         closePdfExport()
         loadContent()
     }
 )
+
+// 同一篇课件内改 ?q= 时（例如答题卡/外链再次指定题号）只重新定位，不重新加载正文
+watch(() => route.query.q, () => {
+    nextTick(() => focusQuestionFromRoute())
+})
 
 // 服务端会话异步恢复完成后重新加载内容
 watch(() => authStore.isLoggedIn, (loggedIn) => {
@@ -1826,22 +1939,27 @@ watch(() => authStore.isLoggedIn, (loggedIn) => {
 
 // ========== 生命周期 ==========
 onMounted(async () => {
+    // 先缓存 CSRF token，离开页面时 keepalive 保存无需再发一次普通请求。
+    void backendClient.prefetchCsrfToken()
     if (route.query.mode !== 'preview') {
         await blogStore.loadArticleData()
     }
     await loadContent()
     breakpointMql.addEventListener('change', handleBreakpointChange)
     window.addEventListener('pagehide', handlePageHide)
+    document.addEventListener('visibilitychange', handleVisibilityChange)
     window.addEventListener('scroll', handleReaderScroll, { passive: true })
     window.addEventListener('keydown', handleReaderKeydown)
     updateReadingProgress()
 })
 
 onUnmounted(() => {
+    autoSaveCurrentMode()
     disconnect()
     closePdfExport()
     breakpointMql.removeEventListener('change', handleBreakpointChange)
     window.removeEventListener('pagehide', handlePageHide)
+    document.removeEventListener('visibilitychange', handleVisibilityChange)
     window.removeEventListener('scroll', handleReaderScroll)
     window.removeEventListener('keydown', handleReaderKeydown)
     if (progressFrame) cancelAnimationFrame(progressFrame)

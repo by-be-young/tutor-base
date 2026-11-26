@@ -9,7 +9,13 @@ function normalizeEntry(entry) {
         wrong_reason: entry.wrongReason || '', tags: entry.tags || [], note: entry.note || '',
         source_blog_id: entry.sourceArticleId, source_question_id: entry.sourceQuestionId,
         is_manual: entry.manual, mastered: entry.mastered, removed: false,
-        wrong_count: entry.wrongCount, created_at: entry.createdAt, updated_at: entry.updatedAt
+        wrong_count: entry.wrongCount, created_at: entry.createdAt, updated_at: entry.updatedAt,
+        // 重做记录：answer_text/result/source/created_at，按时间倒序
+        attempts: Array.isArray(entry.attempts) ? entry.attempts.map(attempt => ({
+            id: attempt.id, answer_text: attempt.answerText || '', result: attempt.result,
+            source: attempt.source, created_at: attempt.createdAt
+        })) : [],
+        attempt_count: Number.isFinite(entry.attemptCount) ? entry.attemptCount : 0
     }
 }
 
@@ -58,6 +64,19 @@ export const useWrongQuestionsStore = defineStore('wrongQuestions', () => {
 
     const toggleMastered = (id, mastered) => updateQuestion(id, { mastered: Boolean(mastered) })
 
+    /**
+     * 记录一次错题重做。只写 attempts、累加错误次数，不会覆盖 my_answer（首次作答）。
+     * @param {number} id 错题 id
+     * @param {string} answerText 本次作答
+     * @param {'correct'|'wrong'} result 自判结果
+     */
+    async function recordAttempt(id, answerText, result) {
+        const updated = normalizeEntry(await wrongBookGateway.recordAttempt(id, answerText, result))
+        const index = questions.value.findIndex(question => question.id === id)
+        if (index !== -1) questions.value[index] = updated
+        return updated
+    }
+
     async function deleteQuestion(id) {
         await wrongBookGateway.remove(id)
         questions.value = questions.value.filter(question => question.id !== id)
@@ -72,5 +91,5 @@ export const useWrongQuestionsStore = defineStore('wrongQuestions', () => {
     }
 
     return { questions, isLoading, error, getStudentId, fetchQuestions, updateQuestion,
-        toggleMastered, deleteQuestion, collectManual }
+        toggleMastered, recordAttempt, deleteQuestion, collectManual }
 })

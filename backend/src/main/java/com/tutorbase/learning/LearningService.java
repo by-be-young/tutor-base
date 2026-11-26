@@ -247,12 +247,35 @@ class LearningService {
                 .query(Submission::map)
                 .single();
 
-        if ("wrong".equals(reviewResult)) {
+        // 同一份提交重复点「错误」不应反复累加错题次数；只有状态真正翻转时才收录
+        boolean firstWrongReview = "wrong".equals(reviewResult)
+                && (!"reviewed".equals(existing.reviewStatus()) || !"wrong".equals(existing.reviewResult()));
+        if (firstWrongReview) {
             AnswerKey key = findAnswerKey(articleId, questionId);
             collectAutomaticWrongQuestion(learnerId, articleId, questionId, existing.answerText(),
                     key == null ? "" : key.answerText());
+        } else if (!"wrong".equals(reviewResult)) {
+            // 教师把错题改判为 correct/partial 后，自动收录的错题不应继续留在错题本；
+            // 手动条目代表学员主动收藏，保留不动。
+            removeAutomaticWrongQuestion(learnerId, articleId, questionId);
         }
         return reviewed;
+    }
+
+    private void removeAutomaticWrongQuestion(long learnerId, long articleId, String questionId) {
+        jdbc.sql("""
+                UPDATE public.wrong_questions
+                SET removed = true
+                WHERE student_id = :learnerId
+                  AND source_blog_id = :articleId
+                  AND source_question_id = :questionId
+                  AND is_manual = false
+                  AND NOT removed
+                """)
+                .param("learnerId", learnerId)
+                .param("articleId", articleId)
+                .param("questionId", questionId)
+                .update();
     }
 
     private void requireVisible(long administratorAccountId, long articleId) {
@@ -363,7 +386,7 @@ class LearningService {
                         :correctAnswer, false, false, 1,
                         :teacherAccountId, :releaseId, :stemSnapshot, :subject)
                 ON CONFLICT (student_id, source_blog_id, source_question_id) DO UPDATE
-                    SET my_answer = EXCLUDED.my_answer,
+                    SET my_answer = wrong_questions.my_answer,
                         correct_answer = EXCLUDED.correct_answer,
                         is_manual = false,
                         removed = false,

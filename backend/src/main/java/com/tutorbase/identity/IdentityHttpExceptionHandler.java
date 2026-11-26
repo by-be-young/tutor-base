@@ -34,6 +34,12 @@ final class IdentityHttpExceptionHandler {
                 "用户名或密码不正确，请检查后重试。", request);
     }
 
+    @ExceptionHandler(IdentityService.PasswordUnchanged.class)
+    ProblemDetail passwordUnchanged(IdentityService.PasswordUnchanged exception, HttpServletRequest request) {
+        return ApiProblem.create(HttpStatus.CONFLICT, "password_unchanged", "新密码不能与当前密码相同",
+                "请设置一个与当前密码不同的新密码。", request);
+    }
+
     @ExceptionHandler(IdentityService.InvalidActivation.class)
     ProblemDetail invalidActivation(IdentityService.InvalidActivation exception, HttpServletRequest request) {
         return ApiProblem.create(HttpStatus.UNAUTHORIZED, "invalid_activation_token", "激活凭证无效",

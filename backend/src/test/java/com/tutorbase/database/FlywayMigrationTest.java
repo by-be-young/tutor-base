@@ -32,6 +32,7 @@ class FlywayMigrationTest {
             "article_answer_keys",
             "article_question_submissions",
             "wrong_questions",
+            "wrong_question_attempts",
             "account",
             "account_activation",
             "account_session",
@@ -84,7 +85,7 @@ class FlywayMigrationTest {
                     .count();
         }
         assertThat(result.migrationsExecuted).isEqualTo((int) expectedMigrations);
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("25.2");
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("26");
         assertThat(flyway.migrate().migrationsExecuted).isZero();
 
         try (Connection connection = POSTGRES.createConnection("")) {
@@ -93,6 +94,9 @@ class FlywayMigrationTest {
             assertThat(hasConstraint(connection, "wrong_questions_student_source_unique")).isTrue();
             assertThat(hasConstraint(connection, "wrong_questions_student_id_fkey")).isTrue();
             assertThat(hasConstraint(connection, "wrong_questions_wrong_count_check")).isTrue();
+            assertThat(hasConstraint(connection, "wrong_question_attempts_result_check")).isTrue();
+            assertThat(hasConstraint(connection, "wrong_question_attempts_wrong_question_id_fkey")).isTrue();
+            assertThat(hasColumn(connection, "wrong_question_attempts", "answer_text")).isTrue();
             assertThat(hasConstraint(connection, "article_question_submissions_review_state_check")).isTrue();
             assertThat(isColumnNullable(connection, "student", "permissions")).isFalse();
             assertThat(hasColumn(connection, "student", "claimed_by")).isTrue();

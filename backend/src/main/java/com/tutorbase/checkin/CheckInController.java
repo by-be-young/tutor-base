@@ -58,7 +58,7 @@ public class CheckInController {
 
     record MonthOverviewResponse(int year, int month, List<String> dates, int monthCount,
                                  boolean todayCheckedIn, String today,
-                                 int pointsPerCheckIn, List<Integer> bonusMilestones) {
+                                 int pointsPerCheckIn, List<Integer> bonusMilestones, int streak) {
         static MonthOverviewResponse from(int year, int month, CheckInService.MonthOverview overview) {
             return new MonthOverviewResponse(
                     year,
@@ -68,7 +68,8 @@ public class CheckInController {
                     overview.todayCheckedIn(),
                     overview.today().toString(),
                     CheckInService.BASE_POINTS,
-                    CheckInService.BONUS_MILESTONES);
+                    CheckInService.BONUS_MILESTONES,
+                    overview.streak());
         }
     }
 

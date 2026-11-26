@@ -90,6 +90,9 @@ class IdentityService {
         if (!passwords.matches(currentPassword, locked.passwordHash())) {
             throw new InvalidCredentials();
         }
+        if (passwords.matches(newPassword, locked.passwordHash())) {
+            throw new PasswordUnchanged();
+        }
         Instant now = clock.instant();
         store.updatePassword(accountId, passwords.encode(newPassword), now);
         store.revokeOtherSessions(accountId, hash(currentToken), now);
@@ -228,6 +231,9 @@ class IdentityService {
     }
 
     static final class InvalidActivation extends RuntimeException {
+    }
+
+    static final class PasswordUnchanged extends RuntimeException {
     }
 
     static final class AccountNotFound extends RuntimeException {

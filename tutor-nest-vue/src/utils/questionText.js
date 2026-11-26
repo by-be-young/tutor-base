@@ -10,7 +10,7 @@ export const ANSWER_TOKEN = /【@(\d*)】/g
 export const STEM_TOKEN = /【题干\s*(\d+)(?:\s*-\s*(\d+))?\s*】/g
 export const STEM_TOKEN_ONE = /【题干\s*(\d+)(?:\s*-\s*(\d+))?\s*】/
 
-/** 题干片段超过该长度时截断（错题本卡片容量） */
+/** 题干片段超过该长度时截断（仅用于列表卡片预览；详情与训练使用全文） */
 const STEM_LIMIT = 400
 
 const QUOTE_PREFIX = /^\s{0,3}>\s?/
@@ -131,7 +131,7 @@ export function extractAnswerIds(markdown) {
 }
 
 /** 按行边界与公式边界截断题干，避免把 $...$ 切成两半 */
-function truncateStem(text, limit = STEM_LIMIT) {
+export function truncateStem(text, limit = STEM_LIMIT) {
     if (text.length <= limit) return text
     const cut = text.slice(0, limit)
     const lineCut = cut.lastIndexOf('\n')
@@ -184,8 +184,11 @@ function cutAtSeparator(text) {
  *   2. 作答占位符上方紧邻的题目段落（旧课件回退）
  *   3. 「最近一级章节标题 · 第N题」
  *
+ * 返回的 `stem` 是完整题干（长材料题、语法填空段落都会完整保留）；
+ * `stemPreview` 是按行截断的预览，仅用于错题本等列表卡片。
+ *
  * @param {string} markdown 课件原文
- * @returns {{questions: Array<{id:string, order:number, stem:string, source:'stem'|'nearby'|'fallback'}>}}
+ * @returns {{questions: Array<{id:string, order:number, stem:string, stemPreview:string, source:'stem'|'nearby'|'fallback'}>}}
  */
 export function analyzeCourseware(markdown) {
     const source = String(markdown ?? '')
@@ -209,23 +212,31 @@ export function analyzeCourseware(markdown) {
         .filter(token => token.type === 'answer')
         .map(token => {
             const fragments = stemFragments.get(token.id)
+            let stem
+            let from = 'stem'
             if (fragments && fragments.length) {
-                return {
-                    id: token.id,
-                    order: token.order,
-                    stem: truncateStem(fragments.join('\n')),
-                    source: 'stem'
+                stem = fragments.join('\n')
+            } else {
+                const nearby = extractAdjacentQuestion(source, tokens, token.index)
+                if (nearby.length >= 5) {
+                    stem = nearby
+                    from = 'nearby'
+                } else {
+                    return {
+                        id: token.id,
+                        order: token.order,
+                        stem: `${nearestH1(source, token.index)} · 第${token.order}题`,
+                        stemPreview: `${nearestH1(source, token.index)} · 第${token.order}题`,
+                        source: 'fallback'
+                    }
                 }
-            }
-            const nearby = extractAdjacentQuestion(source, tokens, token.index)
-            if (nearby.length >= 5) {
-                return { id: token.id, order: token.order, stem: truncateStem(nearby), source: 'nearby' }
             }
             return {
                 id: token.id,
                 order: token.order,
-                stem: `${nearestH1(source, token.index)} · 第${token.order}题`,
-                source: 'fallback'
+                stem,
+                stemPreview: truncateStem(stem),
+                source: from
             }
         })
 

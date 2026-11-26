@@ -522,6 +522,27 @@ class IdentityHttpContractTest {
     }
 
     @Test
+    void givenSameNewPasswordWhenChangingPasswordThenConflictWithoutRevokingSession() throws Exception {
+        setActivePassword(5, "Learner-password-2026");
+        Cookie learnerCookie = login(csrf(null), "Alice", "Learner-password-2026");
+        BrowserSession learner = csrf(learnerCookie);
+
+        mockMvc.perform(put("/api/v1/password")
+                        .cookie(learnerCookie)
+                        .header("X-CSRF-TOKEN", learner.csrfToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(java.util.Map.of(
+                                "currentPassword", "Learner-password-2026",
+                                "newPassword", "Learner-password-2026"))))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("password_unchanged"));
+
+        mockMvc.perform(get("/api/v1/session").cookie(learnerCookie))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.username").value("Alice"));
+    }
+
+    @Test
     void givenWeakNewPasswordOrAnonymousWhenChangingPasswordThenRejected() throws Exception {
         BrowserSession anonymous = csrf(null);
         mockMvc.perform(put("/api/v1/password")

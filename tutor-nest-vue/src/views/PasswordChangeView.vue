@@ -173,6 +173,7 @@ watch([currentPassword, newPassword, confirmPassword], () => {
 
 function failureMessage(err) {
   if (!(err instanceof IdentityGatewayError)) return '修改密码失败，请稍后重试'
+  if (err.code === 'password_unchanged') return '新密码不能与当前密码相同'
   if (err.status === 401) return '当前密码不正确'
   if (err.status === 400) return '新密码不符合要求（6～128 个字符）'
   return err.message || '修改密码失败，请稍后重试'
@@ -192,6 +193,10 @@ async function handleSubmit() {
   }
   if (newPassword.value !== confirmPassword.value) {
     error.value = '两次输入的新密码不一致'
+    return
+  }
+  if (newPassword.value === currentPassword.value) {
+    error.value = '新密码不能与当前密码相同'
     return
   }
 

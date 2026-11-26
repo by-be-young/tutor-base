@@ -4,6 +4,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
@@ -20,7 +21,7 @@ class WrongBookService {
 
     @Transactional(readOnly = true)
     List<Entry> list(long learnerId) {
-        return jdbc.sql("""
+        List<Entry> entries = jdbc.sql("""
                 SELECT wrong.id, wrong.student_id, wrong.correct_answer, wrong.my_answer,
                        wrong.wrong_reason, wrong.tags, wrong.note, wrong.source_blog_id,
                        wrong.source_question_id, wrong.is_manual, wrong.mastered,
@@ -44,6 +45,11 @@ class WrongBookService {
                 .param("learnerId", learnerId)
                 .query(Entry::map)
                 .list();
+
+        Map<Long, List<Attempt>> attemptsByEntry = loadAttempts(learnerId);
+        return entries.stream()
+                .map(entry -> entry.withAttempts(attemptsByEntry.getOrDefault(entry.id(), List.of())))
+                .toList();
     }
 
     @Transactional
@@ -74,6 +80,7 @@ class WrongBookService {
             jdbc.sql("""
                     UPDATE public.wrong_questions
                     SET removed = false, my_answer = :myAnswer, is_manual = true,
+                        mastered = false,
                         wrong_count = wrong_count + 1
                     WHERE id = :id AND student_id = :learnerId
                     """)
@@ -82,7 +89,7 @@ class WrongBookService {
                     .param("learnerId", learnerId)
                     .update();
         }
-        return findOwned(learnerId, id);
+        return withAttempts(findOwned(learnerId, id));
     }
 
     @Transactional
@@ -105,7 +112,38 @@ class WrongBookService {
                 .param("id", id)
                 .param("learnerId", learnerId)
                 .update();
-        return findOwned(learnerId, id);
+        return withAttempts(findOwned(learnerId, id));
+    }
+
+    /**
+     * 记录一次错题重做。重做作答只写 attempts，不会覆盖 my_answer（首次作答）。
+     * 判错时累加 wrong_count 并把已掌握退回未掌握，判对不自动改动掌握状态。
+     */
+    @Transactional
+    Entry recordAttempt(long learnerId, long id, String answerText, String result) {
+        findOwnedForUpdate(learnerId, id);
+        boolean wrong = "wrong".equals(result);
+        jdbc.sql("""
+                INSERT INTO public.wrong_question_attempts
+                    (wrong_question_id, student_id, answer_text, result, source)
+                VALUES (:entryId, :learnerId, :answerText, :result, 'training')
+                """)
+                .param("entryId", id)
+                .param("learnerId", learnerId)
+                .param("answerText", answerText == null ? "" : answerText)
+                .param("result", result)
+                .update();
+        jdbc.sql("""
+                UPDATE public.wrong_questions
+                SET wrong_count = wrong_count + CASE WHEN :wrong THEN 1 ELSE 0 END,
+                    mastered = CASE WHEN :wrong THEN false ELSE mastered END
+                WHERE id = :id AND student_id = :learnerId
+                """)
+                .param("wrong", wrong)
+                .param("id", id)
+                .param("learnerId", learnerId)
+                .update();
+        return withAttempts(findOwned(learnerId, id));
     }
 
     @Transactional
@@ -162,13 +200,52 @@ class WrongBookService {
                 .query(Entry::map).optional().orElseThrow(EntryNotFound::new);
     }
 
+    private Entry withAttempts(Entry entry) {
+        List<Attempt> attempts = jdbc.sql("""
+                SELECT id, wrong_question_id, answer_text, result, source, created_at
+                FROM public.wrong_question_attempts
+                WHERE wrong_question_id = :entryId AND student_id = :learnerId
+                ORDER BY created_at DESC, id DESC
+                """)
+                .param("entryId", entry.id())
+                .param("learnerId", entry.learnerId())
+                .query(Attempt::map)
+                .list();
+        return entry.withAttempts(attempts);
+    }
+
+    private Map<Long, List<Attempt>> loadAttempts(long learnerId) {
+        return jdbc.sql("""
+                SELECT id, wrong_question_id, answer_text, result, source, created_at
+                FROM public.wrong_question_attempts
+                WHERE student_id = :learnerId
+                ORDER BY created_at DESC, id DESC
+                """)
+                .param("learnerId", learnerId)
+                .query(Attempt::map)
+                .list()
+                .stream()
+                .collect(java.util.stream.Collectors.groupingBy(Attempt::wrongQuestionId,
+                        java.util.LinkedHashMap::new, java.util.stream.Collectors.toList()));
+    }
+
     record EntryPatch(String myAnswer, String wrongReason, List<String> tags, String note, Boolean mastered) {
+    }
+
+    record Attempt(long id, long wrongQuestionId, String answerText, String result, String source,
+                   Instant createdAt) {
+        static Attempt map(ResultSet row, int rowNumber) throws SQLException {
+            return new Attempt(row.getLong("id"), row.getLong("wrong_question_id"),
+                    row.getString("answer_text"), row.getString("result"), row.getString("source"),
+                    row.getTimestamp("created_at").toInstant());
+        }
     }
 
     record Entry(long id, long learnerId, String correctAnswer, String myAnswer, String wrongReason,
                  List<String> tags, String note, Long sourceArticleId, String sourceQuestionId,
                  boolean manual, boolean mastered, boolean removed, int wrongCount,
-                 Instant createdAt, Instant updatedAt, String stemSnapshot, String subject) {
+                 Instant createdAt, Instant updatedAt, String stemSnapshot, String subject,
+                 List<Attempt> attempts, int attemptCount) {
         static Entry map(ResultSet row, int rowNumber) throws SQLException {
             long sourceArticleIdValue = row.getLong("source_blog_id");
             Long sourceArticleId = row.wasNull() ? null : sourceArticleIdValue;
@@ -179,7 +256,14 @@ class WrongBookService {
                     row.getBoolean("is_manual"), row.getBoolean("mastered"), row.getBoolean("removed"),
                     row.getInt("wrong_count"), row.getTimestamp("created_at").toInstant(),
                     row.getTimestamp("updated_at").toInstant(),
-                    row.getString("stem_snapshot"), row.getString("subject"));
+                    row.getString("stem_snapshot"), row.getString("subject"),
+                    List.of(), 0);
+        }
+
+        Entry withAttempts(List<Attempt> value) {
+            return new Entry(id, learnerId, correctAnswer, myAnswer, wrongReason, tags, note,
+                    sourceArticleId, sourceQuestionId, manual, mastered, removed, wrongCount,
+                    createdAt, updatedAt, stemSnapshot, subject, List.copyOf(value), value.size());
         }
     }
 

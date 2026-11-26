@@ -14,5 +14,10 @@ export const wrongBookGateway = {
   },
   remove(entryId) {
     return backendClient.request(`/wrong-book/entries/${encodeURIComponent(entryId)}`, { method: 'DELETE' })
+  },
+  recordAttempt(entryId, answerText, result) {
+    return backendClient.request(`/wrong-book/entries/${encodeURIComponent(entryId)}/attempts`, {
+      method: 'POST', body: { answerText, result }
+    })
   }
 }

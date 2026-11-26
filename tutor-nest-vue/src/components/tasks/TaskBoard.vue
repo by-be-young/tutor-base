@@ -162,14 +162,16 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useAuthStore } from '@/stores/authStore'
 import { useTasksStore } from '@/stores/tasksStore'
+import { useCheckinStore } from '@/stores/checkinStore'
 import { growthGateway } from '@/gateways/growthGateway'
 import { showToast } from '@/utils/toast'
 
 const authStore = useAuthStore()
 const tasksStore = useTasksStore()
+const checkinStore = useCheckinStore()
 
 const board = ref({ daily: [], weekly: [], limited: [], dailyResetAt: null, weeklyResetAt: null })
 const loading = ref(true)
@@ -237,6 +239,11 @@ async function claim(task) {
 }
 
 onMounted(load)
+
+// 签到成功后刷新任务板，避免「每日签到」任务仍停留在 0/1
+watch(() => checkinStore.revision, () => {
+    if (!acting.value) load()
+})
 </script>
 
 <style scoped>

@@ -6,6 +6,7 @@ import java.util.List;
 import com.tutorbase.identity.AccountPrincipal;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 import org.springframework.http.CacheControl;
@@ -56,6 +57,15 @@ public class WrongBookController {
                         request.tags(), request.note(), request.mastered()))));
     }
 
+    @PostMapping("/entries/{entryId}/attempts")
+    ResponseEntity<EntryResponse> recordAttempt(
+            @AuthenticationPrincipal AccountPrincipal principal,
+            @PathVariable @Positive long entryId,
+            @Valid @RequestBody AttemptRequest request) {
+        return ok(EntryResponse.from(wrongBook.recordAttempt(requireLearner(principal), entryId,
+                request.answerText(), request.result())));
+    }
+
     @DeleteMapping("/entries/{entryId}")
     ResponseEntity<Void> remove(
             @AuthenticationPrincipal AccountPrincipal principal,
@@ -90,15 +100,31 @@ public class WrongBookController {
                          Boolean mastered) {
     }
 
+    record AttemptRequest(@Size(max = 50_000) String answerText,
+                          @NotBlank @Pattern(regexp = "correct|wrong") String result) {
+        AttemptRequest {
+            answerText = answerText == null ? "" : answerText;
+        }
+    }
+
+    record AttemptResponse(long id, String answerText, String result, String source, Instant createdAt) {
+        static AttemptResponse from(WrongBookService.Attempt attempt) {
+            return new AttemptResponse(attempt.id(), attempt.answerText(), attempt.result(),
+                    attempt.source(), attempt.createdAt());
+        }
+    }
+
     record EntryResponse(long id, long learnerId, String correctAnswer, String myAnswer,
                          String wrongReason, List<String> tags, String note, Long sourceArticleId,
                          String sourceQuestionId, boolean manual, boolean mastered, int wrongCount,
-                         Instant createdAt, Instant updatedAt, String stemSnapshot, String subject) {
+                         Instant createdAt, Instant updatedAt, String stemSnapshot, String subject,
+                         List<AttemptResponse> attempts, int attemptCount) {
         static EntryResponse from(WrongBookService.Entry entry) {
             return new EntryResponse(entry.id(), entry.learnerId(), entry.correctAnswer(), entry.myAnswer(),
                     entry.wrongReason(), entry.tags(), entry.note(), entry.sourceArticleId(),
                     entry.sourceQuestionId(), entry.manual(), entry.mastered(), entry.wrongCount(),
-                    entry.createdAt(), entry.updatedAt(), entry.stemSnapshot(), entry.subject());
+                    entry.createdAt(), entry.updatedAt(), entry.stemSnapshot(), entry.subject(),
+                    entry.attempts().stream().map(AttemptResponse::from).toList(), entry.attemptCount());
         }
     }
 
