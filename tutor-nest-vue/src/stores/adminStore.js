@@ -1,8 +1,8 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
-import { BackendGatewayError } from '@/gateways/backendClient'
-import { learnerGateway } from '@/gateways/learnerGateway'
-import { activityTimestamp, claimState, isTestStudent, sortStudentsByRecentActivity } from '@/utils/adminStudents'
+import { BackendGatewayError } from '../gateways/backendClient.js'
+import { learnerGateway } from '../gateways/learnerGateway.js'
+import { activityTimestamp, claimState, isTestStudent, sortStudentsByRecentActivity } from '../utils/adminStudents.js'
 
 function toStudent(learner) {
   return {
@@ -176,6 +176,13 @@ export const useAdminStore = defineStore('admin', () => {
   }
 
   async function releaseStudent(studentId) {
+    // 取消认领会把学员退回“未认领”，之后无法再保存该学员的授权；有未保存改动时必须先保存，
+    // 否则界面会把本地改动当成已同步，重新认领时被服务端数据覆盖。
+    if (hasUnsavedChanges(studentId)) {
+      const error = new Error('该学员有未保存的权限改动，请先保存后再取消认领')
+      error.code = 'learner_unsaved_changes'
+      throw error
+    }
     try {
       await learnerGateway.releaseLearnerClaim(studentId)
     } catch (error) {
@@ -262,10 +269,7 @@ export const useAdminStore = defineStore('admin', () => {
     markDirty(student.id)
   }
 
-  async function savePermissions() {
-    const student = currentStudent.value
-    if (!student) return false
-
+  async function persistPermissions(student) {
     const saved = await learnerGateway.replaceContentGrants(
       student.id,
       student.permissions,
@@ -292,6 +296,40 @@ export const useAdminStore = defineStore('admin', () => {
     return true
   }
 
+  /** 保存当前学员；供 PermissionPanel / LearnerSubjectPanel 的“保存授权/科目”按钮使用。 */
+  async function savePermissions() {
+    if (!currentStudent.value) return false
+    return persistPermissions(currentStudent.value)
+  }
+
+  /** 保存指定学员，供“保存全部”按学员逐个提交。 */
+  async function saveStudentPermissions(studentId) {
+    const student = students.value.find(item => studentKey(item.id) === studentKey(studentId))
+    if (!student) {
+      clearDirty(studentId)
+      return false
+    }
+    return persistPermissions(student)
+  }
+
+  /**
+   * 保存所有有未保存改动的学员。
+   * 逐人提交（不要并发），任一失败立即停止并保留其余学员的脏标记，避免部分成功被误认为全部完成。
+   */
+  async function saveAllPermissions() {
+    const ids = [...dirtyStudentIds.value]
+    let savedCount = 0
+    for (const id of ids) {
+      if (!students.value.some(item => studentKey(item.id) === studentKey(id))) {
+        clearDirty(id)
+        continue
+      }
+      await saveStudentPermissions(id)
+      savedCount += 1
+    }
+    return savedCount
+  }
+
   return {
     students,
     currentStudentId,
@@ -310,6 +348,8 @@ export const useAdminStore = defineStore('admin', () => {
     deleteStudent,
     updatePermissions,
     toggleSubject,
-    savePermissions
+    savePermissions,
+    saveStudentPermissions,
+    saveAllPermissions
   }
 })

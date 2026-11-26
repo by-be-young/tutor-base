@@ -26,10 +26,16 @@
       </div>
 
       <div v-if="activeTab === 'students'" class="admin-topbar__actions">
-        <span class="admin-save-state" :class="{ 'is-dirty': permissionDirty }">{{ saveStateText }}</span>
+        <span class="admin-save-state" :class="{ 'is-dirty': hasAnyUnsavedChanges }">{{ saveStateText }}</span>
         <button type="button" class="btn btn--soft btn--sm" @click="addStudent"
           title="通过此入口新增的学员均为测试学员，不进入管理统计">
           <i aria-hidden="true" class="fas fa-user-plus"></i> 新增测试学员
+        </button>
+        <button v-if="unsavedStudentCount > (permissionDirty ? 1 : 0)" type="button"
+          class="btn btn--primary btn--sm" :disabled="savingPermissions" @click="saveAllPermissions">
+          <i aria-hidden="true" class="fas"
+            :class="savingPermissions ? 'fa-circle-notch fa-spin' : 'fa-cloud-arrow-up'"></i>
+          {{ savingPermissions ? '保存中…' : `保存全部（${unsavedStudentCount}）` }}
         </button>
         <button v-if="permissionDirty || savingPermissions" type="button"
           class="btn btn--primary btn--sm admin-save-btn"
@@ -90,6 +96,8 @@ const {
   currentClaimLabel,
   currentActivityLabel,
   permissionDirty,
+  hasAnyUnsavedChanges,
+  unsavedStudentCount,
   savingPermissions,
   blogData,
   allSubjects,
@@ -99,6 +107,7 @@ const {
   handleSelectStudent,
   onPermissionChange,
   savePermissions,
+  saveAllPermissions,
   claimCurrentStudent,
   releaseCurrentStudent,
   addStudent,

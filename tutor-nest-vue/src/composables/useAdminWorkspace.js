@@ -38,6 +38,8 @@ export function useAdminWorkspace() {
   const currentStudent = computed(() => adminStore.currentStudent)
   const currentPermissions = computed(() => adminStore.currentPermissions)
   const permissionDirty = computed(() => adminStore.permissionDirty)
+  const hasAnyUnsavedChanges = computed(() => adminStore.hasAnyUnsavedChanges)
+  const unsavedStudentCount = computed(() => adminStore.dirtyStudentIds.length)
   const blogData = computed(() => blogStore.blogData)
 
   const accountId = computed(() => authStore.currentUser?.accountId ?? null)
@@ -74,7 +76,10 @@ export function useAdminWorkspace() {
 
   const saveStateText = computed(() => {
     if (savingPermissions.value) return '保存中'
-    return permissionDirty.value ? '待保存' : '未改动'
+    if (permissionDirty.value) return '待保存'
+    const others = unsavedStudentCount.value
+    if (others > 0) return `另有 ${others} 名学员待保存`
+    return '未改动'
   })
 
   function handleSelectStudent(studentId) {
@@ -95,6 +100,22 @@ export function useAdminWorkspace() {
     } catch (error) {
       showToast(error.message || '权限保存失败，请稍后重试', 'error')
       return false
+    } finally {
+      savingPermissions.value = false
+    }
+  }
+
+  /** 逐人保存所有未保存改动；用于切换学员后仍留有脏数据时的全局兜底。 */
+  async function saveAllPermissions() {
+    if (savingPermissions.value || !hasAnyUnsavedChanges.value) return 0
+    savingPermissions.value = true
+    try {
+      const count = await adminStore.saveAllPermissions()
+      if (count > 0) showToast(`已保存 ${count} 名学员的权限`, 'success')
+      return count
+    } catch (error) {
+      showToast(error.message || '保存失败，未保存的改动仍然保留', 'error')
+      return 0
     } finally {
       savingPermissions.value = false
     }
@@ -175,6 +196,8 @@ export function useAdminWorkspace() {
     currentStudent,
     currentPermissions,
     permissionDirty,
+    hasAnyUnsavedChanges,
+    unsavedStudentCount,
     blogData,
     allSubjects,
     activeSubjectCount,
@@ -190,6 +213,7 @@ export function useAdminWorkspace() {
     handleSelectStudent,
     onPermissionChange,
     savePermissions,
+    saveAllPermissions,
     claimCurrentStudent,
     releaseCurrentStudent,
     addStudent,

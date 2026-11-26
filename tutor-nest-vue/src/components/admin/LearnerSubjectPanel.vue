@@ -18,6 +18,10 @@
             <EmptyState v-if="!selectedStudentId" icon="fas fa-user-graduate" title="尚未选择学员"
                 text="在顶部切换或新增测试学员后，即可为他设定所学科目。" />
 
+            <EmptyState v-else-if="currentClaimState === 'other'" icon="fas fa-user-lock"
+                title="该学员由其他管理员认领"
+                :text="`当前由 ${currentStudent?.claimedByUsername || '其他管理员'} 认领，不能修改其科目。`" />
+
             <div v-else-if="coursewareStatus === 'loading'" class="subject-skeletons" aria-hidden="true">
                 <div class="skeleton subject-skeleton"></div>
                 <div class="skeleton subject-skeleton"></div>
@@ -88,7 +92,9 @@
 import { computed, watch } from 'vue'
 import { useAdminStore } from '@/stores/adminStore'
 import { useArticleStore } from '@/stores/blogStore'
+import { useAuthStore } from '@/stores/authStore'
 import { useCoursewareStore } from '@/stores/coursewareStore'
+import { claimState } from '@/utils/adminStudents'
 import { buildSubjectScope, subjectToggleChange } from '@/utils/adminSubjects'
 import EmptyState from '@/components/ui/EmptyState.vue'
 
@@ -105,7 +111,9 @@ const emit = defineEmits(['permission-change', 'save-permissions'])
 
 const adminStore = useAdminStore()
 const articleStore = useArticleStore()
+const authStore = useAuthStore()
 const coursewareStore = useCoursewareStore()
+const accountId = computed(() => authStore.currentUser?.accountId ?? null)
 
 function subjectTone(subject) {
     if (!subject) return 'violet'
@@ -117,6 +125,7 @@ function subjectTone(subject) {
 
 const currentStudent = computed(() => props.students
     .find(item => String(item.id) === String(props.selectedStudentId)) || null)
+const currentClaimState = computed(() => claimState(currentStudent.value, accountId.value))
 const currentStudentName = computed(() => currentStudent.value?.username || '未选择学员')
 const currentPermissions = computed(() => currentStudent.value?.permissions || [])
 const currentSubjects = computed(() => currentStudent.value?.subjects || [])
@@ -164,7 +173,9 @@ const subjectCards = computed(() => scope.value.map(item => ({
 
 function toggleSubject(subject) {
     const { enrolled, removeArticleIds } = subjectToggleChange({
-        articles: props.blogData,
+        // 取消科目只清理当前管理员自己可见的课件授权；全体文章目录里还包含其他管理员的课件，
+        // 传全量会把别人的学员授权也加入待删除列表（后端虽会过滤，但本地计数和提示会失真）。
+        articles: visibleArticles.value,
         subjects: visibleSubjects.value,
         enrolledSubjects: currentSubjects.value,
         subject

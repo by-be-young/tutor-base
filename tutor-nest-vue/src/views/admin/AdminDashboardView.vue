@@ -177,7 +177,7 @@ import { useAdminStore } from '@/stores/adminStore'
 import { useCoursewareStore } from '@/stores/coursewareStore'
 import { useAdminWorkspace } from '@/composables/useAdminWorkspace'
 import { analyticsGateway } from '@/gateways/analyticsGateway'
-import { buildLinePath, formatCompactNumber, maxValue, reviewTargetLink } from '@/utils/analytics'
+import { buildLinePath, buildOverviewMetrics, formatCompactNumber, maxValue, reviewTargetLink } from '@/utils/analytics'
 import { claimState, formatRelativeActivity, isTestStudent, selectRecentOwnStudents } from '@/utils/adminStudents'
 import { activeSubjects, buildSubjectScope } from '@/utils/adminSubjects'
 import EmptyState from '@/components/ui/EmptyState.vue'
@@ -243,35 +243,7 @@ async function loadActivity() {
 }
 
 // 概览指标不含“待认领课件”；课件认领进度到「课件认领」页查看。
-const overviewMetrics = computed(() => {
-  const data = overview.value || {}
-  return [
-    {
-      key: 'mine',
-      label: '我的学员',
-      value: data.claimedLearners ?? 0,
-      tone: 'stat-card--cyan'
-    },
-    {
-      key: 'active',
-      label: '活跃学员',
-      value: data.activeLearners7d ?? 0,
-      tone: 'stat-card--lime'
-    },
-    {
-      key: 'pending',
-      label: '待批阅',
-      value: data.pendingReviews ?? 0,
-      tone: 'stat-card--coral'
-    },
-    {
-      key: 'submissions',
-      label: '近 7 日提交',
-      value: data.submissions7d ?? 0,
-      tone: 'stat-card--amber'
-    }
-  ]
-})
+const overviewMetrics = computed(() => buildOverviewMetrics(overview.value))
 
 const metrics = computed(() => overviewMetrics.value)
 
@@ -403,7 +375,9 @@ function weekBars(student) {
 
 function weekAriaLabel(student) {
   const activeDays = weekBars(student).filter(Boolean).length
-  return activeDays ? `近 7 天有 ${activeDays} 天活跃` : '近 7 天没有活跃记录'
+  // 目前后端只返回单个 lastActivityAt，无法还原“7 天内具体有几天活跃”；
+  // 横条只表达最近一次活跃落在哪一天，文案也只承诺这一点。
+  return activeDays ? `最近一次活跃：${formatRelativeActivity(student.lastActivityAt)}` : '近 7 天没有活跃记录'
 }
 
 function openStudent(student) {

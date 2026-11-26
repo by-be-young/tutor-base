@@ -1,4 +1,4 @@
-import { backendClient } from './backendClient'
+import { backendClient } from './backendClient.js'
 
 function adminLearnersPath(cursor) {
   const parameters = new URLSearchParams({ limit: '100' })

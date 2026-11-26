@@ -252,6 +252,18 @@ class AdminLearnerHttpContractTest {
                     .andExpect(jsonPath("$.code").value("learner_already_claimed"));
         }
 
+        // 内容授权/科目替换也必须遵守认领边界，不能因为只校验“我的课件”范围就改动他人学员。
+        mockMvc.perform(put("/api/v1/admin/learners/5/content-grants")
+                        .cookie(adminCookie)
+                        .header("X-CSRF-TOKEN", admin.csrfToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "articleIds", List.of(3L),
+                                "enrolledSubjects", List.of("数学")))))
+                .andExpect(status().isConflict())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("learner_already_claimed"));
+
         Cookie ownerCookie = login("admin2", "Admin2-password-2026");
         BrowserSession owner = csrf(ownerCookie);
         mockMvc.perform(delete("/api/v1/admin/learners/5/claim")

@@ -61,6 +61,42 @@ export function reviewTargetLink(target) {
   return { path: '/admin/reviews', query }
 }
 
+/**
+ * 工作台四项指标。第一张卡必须同时给出“我的学员/总学员”，
+ * 不能只显示 claimedLearners 而丢掉后端 learners 全局总数（FR-ADM-01）。
+ */
+export function buildOverviewMetrics(overview) {
+  const data = overview || {}
+  const mine = toNonNegativeNumber(data.claimedLearners)
+  const total = toNonNegativeNumber(data.learners)
+  return [
+    {
+      key: 'learners',
+      label: '我的学员 / 总学员',
+      value: `${mine} / ${total}`,
+      tone: 'stat-card--cyan'
+    },
+    {
+      key: 'active',
+      label: '活跃学员',
+      value: toNonNegativeNumber(data.activeLearners7d),
+      tone: 'stat-card--lime'
+    },
+    {
+      key: 'pending',
+      label: '待批阅',
+      value: toNonNegativeNumber(data.pendingReviews),
+      tone: 'stat-card--coral'
+    },
+    {
+      key: 'submissions',
+      label: '近 7 日提交',
+      value: toNonNegativeNumber(data.submissions7d),
+      tone: 'stat-card--amber'
+    }
+  ]
+}
+
 /** 取出某个指标序列，缺失/非法/负数一律归零，保证图表不会出现 NaN。 */
 export function normalizeSeries(points, key) {
   if (!Array.isArray(points) || !key) return []

@@ -14,6 +14,10 @@
             <EmptyState v-if="!selectedStudentId" icon="fas fa-user-graduate" title="尚未选择学员"
                 text="先选择学员。" />
 
+            <EmptyState v-else-if="currentClaimState === 'other'" icon="fas fa-user-lock"
+                title="该学员由其他管理员认领"
+                :text="`当前由 ${currentStudent?.claimedByUsername || '其他管理员'} 认领，不能修改其科目或内容授权。`" />
+
             <div v-else-if="coursewareStatus === 'loading'" class="perm-skeletons" aria-hidden="true">
                 <div class="skeleton perm-skeleton"></div>
                 <div class="skeleton perm-skeleton"></div>
@@ -100,7 +104,9 @@
 import { ref, computed, watch } from 'vue'
 import { useAdminStore } from '@/stores/adminStore'
 import { useArticleStore } from '@/stores/blogStore'
+import { useAuthStore } from '@/stores/authStore'
 import { useCoursewareStore } from '@/stores/coursewareStore'
+import { claimState } from '@/utils/adminStudents'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import PermissionTreeNode from './PermissionTreeNode.vue'
 
@@ -117,7 +123,9 @@ const emit = defineEmits(['permission-change', 'save-permissions'])
 
 const adminStore = useAdminStore()
 const articleStore = useArticleStore()
+const authStore = useAuthStore()
 const coursewareStore = useCoursewareStore()
+const accountId = computed(() => authStore.currentUser?.accountId ?? null)
 
 const currentSubject = ref('')
 const activeFilter = ref('all')
@@ -130,15 +138,14 @@ function subjectTone(subject) {
     return 'pink'
 }
 
-const currentPermissions = computed(() => {
-    const student = props.students.find(item => String(item.id) === String(props.selectedStudentId))
-    return student?.permissions || []
-})
+const currentStudent = computed(() =>
+    props.students.find(item => String(item.id) === String(props.selectedStudentId)) || null)
 
-const currentSubjects = computed(() => {
-    const student = props.students.find(item => String(item.id) === String(props.selectedStudentId))
-    return student?.subjects || []
-})
+const currentClaimState = computed(() => claimState(currentStudent.value, accountId.value))
+
+const currentPermissions = computed(() => currentStudent.value?.permissions || [])
+
+const currentSubjects = computed(() => currentStudent.value?.subjects || [])
 
 const currentTone = computed(() => subjectTone(currentSubject.value))
 

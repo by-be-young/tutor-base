@@ -177,7 +177,6 @@ import FolderNode from '@/components/articles/FolderNode.vue'
 import AnswerPanel from '@/components/admin/AnswerPanel.vue'
 import AdminSharingView from '@/views/admin/AdminSharingView.vue'
 import { coursewareGateway } from '@/gateways/coursewareGateway'
-import { ensureArticleData } from '@/composables/useAdminWorkspace'
 import { useArticleStore } from '@/stores/blogStore'
 import { useCoursewareStore } from '@/stores/coursewareStore'
 import { loadCoursewareLibrary } from '@/utils/coursewareLibrary'
@@ -373,6 +372,12 @@ function openMoveDialog(subjectValue, articleId) {
     const idx = p.lastIndexOf('/')
     if (idx > 0) dirs.add(p.slice(0, idx + 1))
   }
+  // 新建的空目录不会出现在文章的 logicalPath 里，必须从目录登记补进来，
+  // 否则“先建目录再移动课件”时这个目录无法作为移动建议。
+  for (const folderPath of foldersOf(subjectValue)) {
+    const normalized = String(folderPath || '').trim().replace(/\\/g, '/').replace(/\/+$/, '')
+    if (normalized) dirs.add(`${normalized}/`)
+  }
   moveDialog.suggestions = Array.from(dirs).sort()
   moveDialog.open = true
 }
@@ -436,6 +441,14 @@ async function confirmDelete() {
     showToast(`已删除课件「${removedTitle}」`, 'success')
     deleteDialog.open = false
     await Promise.all([loadArticles(), loadOverview(), loadFolders()])
+    // 目录/答案/共享共用 blogStore 的文章清单；删除后要同步刷新，
+    // 否则切到「设置答案」仍会看到已经删除的课件。刷新失败不回滚已成功的删除。
+    try {
+      await blogStore.loadArticleData()
+      await coursewareStore.loadWorkspace(blogStore.blogData)
+    } catch (refreshError) {
+      if (typeof console !== 'undefined') console.warn('删除后刷新课件清单失败', refreshError?.message)
+    }
   } catch (error) {
     showToast(error?.message || '删除失败，请稍后重试', 'error')
   } finally {
@@ -549,7 +562,9 @@ async function loadFolders() {
 
 onMounted(async () => {
   const jobs = [loadOverview(), loadUsage(), loadArticles(), loadFolders()]
-  jobs.push(ensureArticleData(blogStore).then(() => coursewareStore.loadWorkspace(blogStore.blogData)))
+  // 课件页是新建/移动/删除的入口，必须每次进入都刷新共享文章清单；
+  // ensureArticleData 只会在空缓存时加载，会把上次会话新增/删除的课件带成陈旧数据。
+  jobs.push(blogStore.loadArticleData().then(() => coursewareStore.loadWorkspace(blogStore.blogData)))
   await Promise.all(jobs.map(job => job.catch(() => {})))
   loading.value = false
 })

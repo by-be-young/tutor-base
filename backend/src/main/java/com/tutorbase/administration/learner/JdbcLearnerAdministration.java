@@ -78,6 +78,11 @@ public class JdbcLearnerAdministration implements LearnerAdministration {
                 ? Set.of()
                 : removedArticleIds.stream().filter(Objects::nonNull).collect(java.util.stream.Collectors.toSet());
         ContentState state = lockContentState(learnerId);
+        // 学员归属优先于内容范围：他人认领的学员不允许被当前管理员修改授权/科目。
+        // 未认领学员仍可由管理员先配置，便于认领前准备；但一旦被他人认领，写操作必须拒绝。
+        if (state.claimedByAccountId() != null && state.claimedByAccountId() != administratorAccountId) {
+            throw new LearnerAlreadyClaimed(learnerId);
+        }
         // 只有本管理员范围内的授权允许移除；范围外（别人的授权）静默保留，避免越权删除。
         Set<Long> removals = requestedRemovals.stream().filter(visible::contains)
                 .collect(java.util.stream.Collectors.toSet());
@@ -125,7 +130,7 @@ public class JdbcLearnerAdministration implements LearnerAdministration {
 
     private ContentState lockContentState(long learnerId) {
         return jdbc.sql("""
-                SELECT permissions, subjects
+                SELECT permissions, subjects, claimed_by
                 FROM public.student
                 WHERE id = :learnerId
                 FOR UPDATE
@@ -133,7 +138,8 @@ public class JdbcLearnerAdministration implements LearnerAdministration {
                 .param("learnerId", learnerId)
                 .query((resultSet, rowNumber) -> new ContentState(
                         readArticleIds(resultSet.getArray("permissions")),
-                        readTextValues(resultSet.getArray("subjects"))))
+                        readTextValues(resultSet.getArray("subjects")),
+                        resultSet.getObject("claimed_by", Long.class)))
                 .optional()
                 .orElseThrow(() -> new LearnerNotFound(learnerId));
     }
@@ -302,6 +308,6 @@ public class JdbcLearnerAdministration implements LearnerAdministration {
     private record ClaimState(Long claimedByAccountId, boolean specialTest) {
     }
 
-    private record ContentState(List<Long> articleIds, List<String> subjects) {
+    private record ContentState(List<Long> articleIds, List<String> subjects, Long claimedByAccountId) {
     }
 }

@@ -180,7 +180,7 @@
 
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import CoursewarePublishGuide from '@/components/admin/CoursewarePublishGuide.vue'
 import { coursewareGateway } from '@/gateways/coursewareGateway'
 import { sectionAtCursor, suggestedImageName } from '@/utils/coursewareMediaName'
@@ -544,7 +544,21 @@ async function openAnswerSetting() {
   showToast('正在打开标准答案设置页', 'success')
 }
 
+function handleBeforeUnload(event) {
+  if (!dirty.value) return
+  event.preventDefault()
+  event.returnValue = ''
+}
+
+onBeforeRouteLeave((to, from) => {
+  // 同一路由仅切换 query（换篇目）由下方 watch 统一确认，避免重复弹窗。
+  if (to.path === from.path) return true
+  if (!dirty.value) return true
+  return window.confirm('当前课件有未保存改动，确定离开吗？未保存的改动会丢失。')
+})
+
 onMounted(async () => {
+  window.addEventListener('beforeunload', handleBeforeUnload)
   try {
     layouts.value = await coursewareGateway.listLayouts()
     if (layouts.value.length) layoutId.value = layouts.value[0].layoutId
@@ -560,6 +574,7 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  window.removeEventListener('beforeunload', handleBeforeUnload)
   if (imageTimer) clearTimeout(imageTimer)
   if (imagePreviewUrl.value) URL.revokeObjectURL(imagePreviewUrl.value)
 })
@@ -567,6 +582,12 @@ onBeforeUnmount(() => {
 watch(() => route.query.articleId, () => {
   const id = requestedArticleId()
   if (!id) {
+    const previousId = Number(article.value?.articleId)
+    if (dirty.value && Number.isFinite(previousId) && previousId > 0
+        && !window.confirm('当前课件有未保存改动，确定关闭吗？未保存的改动会丢失。')) {
+      router.replace({ query: { ...route.query, articleId: String(previousId) } })
+      return
+    }
     article.value = null
     articleId.value = null
     markdown.value = ''
@@ -574,7 +595,20 @@ watch(() => route.query.articleId, () => {
     loadError.value = ''
     return
   }
-  if (id !== Number(article.value?.articleId)) loadArticle(id)
+  if (id === Number(article.value?.articleId)) return
+  // 同一路由只改 query 时不会触发 onBeforeRouteLeave；这里补上未保存确认，
+  // 否则从课件目录连续切换篇目会静默丢弃当前编辑内容。
+  if (dirty.value && !window.confirm('当前课件有未保存改动，确定切换篇目吗？未保存的改动会丢失。')) {
+    const previousId = Number(article.value?.articleId)
+    router.replace({
+      query: {
+        ...route.query,
+        articleId: Number.isFinite(previousId) && previousId > 0 ? String(previousId) : undefined
+      }
+    })
+    return
+  }
+  loadArticle(id)
 })
 </script>
 

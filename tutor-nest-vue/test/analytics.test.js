@@ -3,6 +3,7 @@ import test from 'node:test'
 
 import {
   buildLinePath,
+  buildOverviewMetrics,
   formatCompactNumber,
   levelFromLifetime,
   maxValue,
@@ -131,4 +132,42 @@ test('levelFromLifetime follows the 200-points-per-level rule', () => {
     points: expected.points,
     toNext: expected.toNext
   })
+})
+
+test('buildOverviewMetrics keeps claimed and global learner counts on the same card', () => {
+  const metrics = buildOverviewMetrics({
+    learners: 28,
+    claimedLearners: 7,
+    activeLearners7d: 5,
+    pendingReviews: 3,
+    submissions7d: 42
+  })
+
+  assert.deepEqual(metrics.map(item => item.key), ['learners', 'active', 'pending', 'submissions'])
+  assert.deepEqual(metrics.map(item => item.value), ['7 / 28', 5, 3, 42])
+  assert.equal(metrics[0].label, '我的学员 / 总学员')
+})
+
+test('buildOverviewMetrics clamps missing or invalid counts and keeps the label stable', () => {
+  const metrics = buildOverviewMetrics({
+    learners: -2,
+    claimedLearners: 'bad',
+    activeLearners7d: null,
+    pendingReviews: undefined,
+    submissions7d: '9'
+  })
+
+  assert.deepEqual(metrics.map(item => item.value), ['0 / 0', 0, 0, 9])
+  assert.equal(metrics[0].label, '我的学员 / 总学员')
+})
+
+test('buildOverviewMetrics tolerates a null overview', () => {
+  const metrics = buildOverviewMetrics(null)
+  assert.deepEqual(metrics.map(item => item.value), ['0 / 0', 0, 0, 0])
+  assert.deepEqual(metrics.map(item => item.tone), [
+    'stat-card--cyan',
+    'stat-card--lime',
+    'stat-card--coral',
+    'stat-card--amber'
+  ])
 })
