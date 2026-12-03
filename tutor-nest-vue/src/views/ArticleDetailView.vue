@@ -3438,13 +3438,7 @@ onUnmounted(() => {
 
 @media (max-width: 760px) {
     .reader {
-        padding: 18px 14px calc(88px + env(safe-area-inset-bottom) + 56px);
-    }
-
-    /* 底部提交栏必须盖过阅读页页脚，否则滚到文末时提交按钮会被页脚压住 */
-    :global(.site-footer) {
-        z-index: 1;
-        margin-bottom: calc(76px + env(safe-area-inset-bottom));
+        padding: 18px 14px calc(180px + env(safe-area-inset-bottom));
     }
 
     .reader-hero {
@@ -3532,15 +3526,16 @@ onUnmounted(() => {
         box-shadow: 3px 3px 0 var(--ink);
     }
 
-    /* 手机端提交改为整条底部操作栏，避免悬浮按钮压住正文 */
+    /* 手机端提交改为整条操作栏：悬在底部导航之上，避免被 MobileDock 盖住 */
     .fab-container {
-        left: 0;
-        right: 0;
-        bottom: 0;
-        padding: 8px 14px calc(10px + env(safe-area-inset-bottom));
-        border-top: 1.5px solid var(--ink);
+        left: 10px;
+        right: 10px;
+        bottom: calc(88px + env(safe-area-inset-bottom));
+        padding: 8px 10px;
+        border: 2px solid var(--ink);
+        border-radius: 16px;
         background: var(--paper-0);
-        box-shadow: 0 -4px 0 rgba(28, 26, 20, 0.06);
+        box-shadow: 0 3px 0 rgba(28, 26, 20, 0.12);
     }
 
     .fab-btn {
@@ -3561,6 +3556,17 @@ onUnmounted(() => {
     .answer-sheet-cell {
         width: 44px;
         height: 44px;
+    }
+}
+
+/* 761–768px：MobileDock 仍然显示，但提交按钮还是桌面悬浮样式，需一并抬高 */
+@media (min-width: 761px) and (max-width: 768px) {
+    .reader {
+        padding-bottom: calc(160px + env(safe-area-inset-bottom));
+    }
+
+    .fab-container {
+        bottom: calc(88px + env(safe-area-inset-bottom));
     }
 }
 

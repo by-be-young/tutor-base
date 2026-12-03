@@ -37,7 +37,7 @@
       </router-view>
     </main>
 
-    <footer class="site-footer">
+    <footer class="site-footer" :class="{ 'site-footer--reader': isReaderPage }">
       <div class="footer__inner">
         <div class="footer__brand">
           <BrandMark :size="30" />
@@ -86,6 +86,9 @@ const uiStore = useUiStore()
 
 // 管理端 5 页共用独立外壳；学员端页面保持现有 AppHeader / footer / MobileDock。
 const adminShell = computed(() => route.meta.adminShell === true)
+
+// 阅读页底部有悬浮提交栏，页脚需要额外留出空间，避免被操作栏压住
+const isReaderPage = computed(() => route.path.startsWith('/blog/'))
 
 const errorMessage = computed(() => {
   const message = String(routeState.error?.message || routeState.error || '')
@@ -186,7 +189,9 @@ onMounted(() => {
 
 .site-footer {
   position: relative;
-  z-index: 2;
+  /* 低于 .app-main（z-index: 2）：阅读页的悬浮提交按钮在正文层内，
+     页脚若同为 2 会按 DOM 顺序盖住按钮 */
+  z-index: 1;
   margin-top: 40px;
   padding: 34px 28px 28px;
   background: var(--ink);
@@ -254,6 +259,11 @@ onMounted(() => {
 @media (max-width: 768px) {
   .site-footer {
     padding: 24px 18px calc(100px + env(safe-area-inset-bottom));
+  }
+
+  /* 阅读页：提交操作栏悬在底部导航之上，页脚要让出这段高度 */
+  .site-footer--reader {
+    margin-bottom: calc(170px + env(safe-area-inset-bottom));
   }
 
   .footer__tagline {
