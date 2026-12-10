@@ -87,11 +87,20 @@ class CoursewareStemExtractorTest {
     }
 
     @Test
-    void truncatesLongStem() {
+    void keepsFullStemWithinSnapshotLimit() {
         String longLine = "字".repeat(600);
         String markdown = "【题干1】" + longLine + "\n\n【@1】\n";
         String stem = CoursewareStemExtractor.extract(markdown, "1");
-        assertThat(stem.length()).isLessThanOrEqualTo(401);
+        // 训练舱与错题详情要用全文，400 字只是列表卡片预览的截断口径
+        assertThat(stem).hasSize(600);
+    }
+
+    @Test
+    void truncatesStemBeyondSnapshotLimit() {
+        String longLine = "字".repeat(9000);
+        String markdown = "【题干1】" + longLine + "\n\n【@1】\n";
+        String stem = CoursewareStemExtractor.extract(markdown, "1");
+        assertThat(stem.length()).isLessThanOrEqualTo(8001);
         assertThat(stem).endsWith("…");
     }
 
