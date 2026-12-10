@@ -1,5 +1,5 @@
 // src/composables/useDrawing.js
-import { ref, onMounted, onUnmounted, watch } from 'vue'
+import { ref, onUnmounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
 
 export function useDrawing() {
@@ -350,42 +350,39 @@ export function useDrawing() {
         isActive,
         isDrawing,
         activate,
-        deactivate
+        deactivate,
+        clear: clearCanvas
     }
 }
 
 /**
- * 在详情页中使用绘制功能的 Composable
- * 自动根据路由判断是否激活
+ * 课件正文页的触控笔批注入口。
+ *
+ * 判定依据是路由 meta.coursewareSurface（页面是否渲染课件正文），
+ * 而不是具体路由名：学员阅读页 /blog/:id、老师预览页 /admin/preview/:id，
+ * 以及以后新增的正文承载页只要标记了这个 meta，批注就自动可用。
+ * 因此老师从批阅、答案设置、我的课件预览进入正文，行为完全一致。
  */
-export function useDrawingInDetail() {
+export function useCoursewareAnnotation() {
     const route = useRoute()
-    const { isActive, isDrawing, activate, deactivate } = useDrawing()
+    const { isActive, isDrawing, activate, deactivate, clear } = useDrawing()
 
-    // 监听路由变化，只在详情页激活
-    watch(
-        () => route.name,
-        (newRouteName, oldRouteName) => {
-            // 离开旧页面时停用
-            if (oldRouteName === 'ArticleDetail') {
-                deactivate()
-            }
+    /** 当前路由是否展示课件正文。 */
+    function showsCourseware() {
+        return route.meta?.coursewareSurface === true
+    }
 
-            // 进入详情页时激活
-            if (newRouteName === 'ArticleDetail') {
-                // 延迟激活，确保 DOM 已渲染
-                setTimeout(() => activate(), 100)
-            }
-        },
-        { immediate: true }
-    )
-
-    // 组件挂载时检查当前路由
-    onMounted(() => {
-        if (route.name === 'ArticleDetail') {
-            setTimeout(() => activate(), 100)
+    function sync() {
+        if (!showsCourseware()) {
+            deactivate()
+            return
         }
-    })
+        // 换篇、换阅读模式时先擦掉上一篇的笔迹，避免串页
+        if (isActive.value) clear()
+        activate()
+    }
+
+    watch(() => route.fullPath, sync, { immediate: true })
 
     // 组件卸载时清理
     onUnmounted(() => {
@@ -397,3 +394,6 @@ export function useDrawingInDetail() {
         isDrawing
     }
 }
+
+/** @deprecated 改用 useCoursewareAnnotation；保留别名，避免旧引用失效。 */
+export const useDrawingInDetail = useCoursewareAnnotation

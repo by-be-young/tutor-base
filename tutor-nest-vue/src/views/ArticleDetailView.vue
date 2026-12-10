@@ -274,7 +274,7 @@ import { useArticleStore } from '@/stores/blogStore'
 import { useWrongQuestionsStore } from '@/stores/wrongQuestionsStore'
 import { useKatex } from '@/composables/useKatex'
 import { useImageEmbed } from '@/composables/useImageEmbed'
-import { useDrawingInDetail } from '@/composables/useDrawing'
+import { useCoursewareAnnotation } from '@/composables/useDrawing'
 import { learningGateway } from '@/gateways/learningGateway'
 import { backendClient } from '@/gateways/backendClient'
 import { showToast } from '@/utils/toast'
@@ -291,7 +291,7 @@ const blogStore = useArticleStore()
 const wrongQuestionsStore = useWrongQuestionsStore()
 const { renderMath } = useKatex()
 const { processMarkdown, observe, disconnect } = useImageEmbed()
-useDrawingInDetail()
+useCoursewareAnnotation()
 
 // ========== 状态管理 ==========
 const detailBodyRef = ref(null)

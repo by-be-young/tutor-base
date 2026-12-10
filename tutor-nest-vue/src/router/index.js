@@ -10,6 +10,9 @@ const ADMIN_SHELL_META = {
   adminShell: true
 }
 
+// coursewareSurface：该路由渲染课件正文，老师可用触控笔直接批注。
+// 学员阅读页、老师预览页共用同一套阅读器，新增正文承载页时记得一并标记。
+
 const routes = [
   {
     path: '/',
@@ -26,7 +29,7 @@ const routes = [
     path: '/blog/:id',
     name: 'ArticleDetail',
     component: () => import('@/views/ArticleDetailView.vue'),
-    meta: { requiresAuth: true }
+    meta: { requiresAuth: true, coursewareSurface: true }
   },
   {
     // 管理端课件预览：复用学员阅读器（同一套渲染/布局/题目卡片），只读且有返回入口。
@@ -34,7 +37,7 @@ const routes = [
     path: '/admin/preview/:id',
     name: 'CoursewarePreview',
     component: () => import('@/views/ArticleDetailView.vue'),
-    meta: { requiresAuth: true, requiredRole: 'ADMINISTRATOR' }
+    meta: { requiresAuth: true, requiredRole: 'ADMINISTRATOR', coursewareSurface: true }
   },
   {
     // 管理端独立外壳：左侧导航 + 顶部管理栏 + 内容区，不再复用学员端布局。
