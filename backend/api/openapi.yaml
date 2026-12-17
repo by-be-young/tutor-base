@@ -602,6 +602,7 @@ paths:
     put:
       operationId: saveLearnerSubmission
       summary: 保存当前学习者的一道作答并执行服务端自动批阅
+      description: 开启自动批阅且答案非空时，比较前统一换行、全半角、大小写与空白差异；单选题 `b`、` B `、`Ｂ` 均匹配 `B`。
       security: [{ sessionCookie: [] }]
       parameters:
         - $ref: '#/components/parameters/CsrfHeader'
