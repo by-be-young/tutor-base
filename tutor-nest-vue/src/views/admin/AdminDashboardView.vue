@@ -1,21 +1,43 @@
 <!-- src/views/admin/AdminDashboardView.vue -->
 <template>
   <div class="admin-page">
-    <!-- 欢迎语 + 页面级快捷操作 -->
     <section class="panel dash-head">
       <div class="dash-head__copy">
-        <h2 class="dash-head__title">{{ authStore.username }}，<span class="text-gradient">今天先看谁</span></h2>
+        <svg class="review-print" viewBox="0 0 104 92" aria-hidden="true" fill="var(--paper-1)"
+          stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="21" y="12" width="54" height="70" rx="6" fill="var(--ink)" transform="rotate(-12 48 47)" />
+          <rect x="17" y="9" width="54" height="70" rx="6" fill="var(--sky)" transform="rotate(-12 44 44)" />
+          <g transform="rotate(8 54 44)">
+            <rect x="28" y="7" width="54" height="70" rx="5" />
+            <path d="M39 22h24 M39 32h32 M39 42h22 M39 52h13" />
+          </g>
+          <g class="stamp">
+            <circle cx="76" cy="62" r="20" fill="var(--lime)" />
+            <path d="m66 62 7 7 13-15" fill="none" stroke-width="5" />
+          </g>
+        </svg>
+        <div>
+          <span class="eyebrow">REVIEW / 批阅</span>
+          <h2 class="dash-head__title" aria-live="polite">
+            <template v-if="overviewLoading">读取中…</template>
+            <template v-else-if="!overview">批阅中心</template>
+            <template v-else-if="overview.pendingReviews">
+              <CountUp :value="overview.pendingReviews" animate :duration="500" /> 题待批阅
+            </template>
+            <template v-else>已全部批完</template>
+          </h2>
+        </div>
       </div>
 
       <div class="dash-quick">
         <router-link :to="reviewLink" class="btn btn--primary btn--sm">
-          <i class="fas fa-pen-nib" aria-hidden="true"></i> 去批阅
+          <i class="fas fa-pen-nib" aria-hidden="true"></i> {{ reviewTarget ? '开始批阅' : '去批阅' }}
         </router-link>
         <router-link to="/admin/courseware" class="btn btn--soft btn--sm">
-          <i class="fas fa-book-open" aria-hidden="true"></i> 去课件
+          <i class="fas fa-book-open" aria-hidden="true"></i> 课件
         </router-link>
         <router-link to="/admin/learners" class="btn btn--ghost btn--sm">
-          <i class="fas fa-users" aria-hidden="true"></i> 去学员列表
+          <i class="fas fa-users" aria-hidden="true"></i> 学员
         </router-link>
       </div>
     </section>
@@ -45,7 +67,7 @@
           <span>{{ overviewError }}</span>
         </p>
 
-        <ul class="stat-grid dash-metrics" aria-label="管理概览指标">
+        <ul v-else class="stat-grid dash-metrics" aria-label="管理概览指标">
           <li v-for="metric in metrics" :key="metric.key" class="stat-card" :class="metric.tone">
             <span class="stat-value">{{ metric.value }}</span>
             <span class="stat-label">{{ metric.label }}</span>
@@ -62,6 +84,11 @@
           <h2 id="dash-trend-title" class="section-title">提交与批阅走势</h2>
         </div>
         <div class="trend-panel__tools">
+          <div class="seg" role="group" aria-label="趋势时段">
+            <button v-for="days in [7, 30]" :key="days" type="button" class="seg__btn"
+              :aria-pressed="activityDays === days" :class="{ 'is-active': activityDays === days }"
+              @click="activityDays = days">{{ days }} 天</button>
+          </div>
           <ul class="trend-legend" aria-label="趋势图例">
             <li class="trend-legend__item">
               <span class="trend-legend__swatch is-submissions" aria-hidden="true"></span>提交
@@ -90,7 +117,7 @@
         title="还没有趋势数据" text="学员提交或批阅后，这里会出现近 30 天的走势。" />
 
       <div v-else class="trend-chart">
-        <svg class="trend-chart__svg" :viewBox="`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`" role="img"
+        <svg :key="activityDays" class="trend-chart__svg" :viewBox="`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`" role="img"
           :aria-label="trendAriaLabel">
           <g class="trend-chart__grid" aria-hidden="true">
             <line v-for="(line, index) in chartGrid" :key="`grid-${index}`" :x1="CHART_PADDING.left"
@@ -104,8 +131,8 @@
               :y="CHART_HEIGHT - 8" text-anchor="middle">{{ tick.label }}</text>
           </g>
 
-          <path class="trend-chart__line is-submissions" :d="submissionsPath" aria-hidden="true" />
-          <path class="trend-chart__line is-reviews" :d="reviewsPath" aria-hidden="true" />
+          <path pathLength="1" class="trend-chart__line is-submissions" :d="submissionsPath" aria-hidden="true" />
+          <path pathLength="1" class="trend-chart__line is-reviews" :d="reviewsPath" aria-hidden="true" />
         </svg>
 
         <p class="trend-chart__foot">
@@ -172,7 +199,7 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { useAuthStore } from '@/stores/authStore'
+import CountUp from '@/components/ui/CountUp.vue'
 import { useAdminStore } from '@/stores/adminStore'
 import { useCoursewareStore } from '@/stores/coursewareStore'
 import { useAdminWorkspace } from '@/composables/useAdminWorkspace'
@@ -183,7 +210,6 @@ import { activeSubjects, buildSubjectScope } from '@/utils/adminSubjects'
 import EmptyState from '@/components/ui/EmptyState.vue'
 
 const router = useRouter()
-const authStore = useAuthStore()
 const adminStore = useAdminStore()
 const coursewareStore = useCoursewareStore()
 const { blogData, accountId, handleSelectStudent, loadWorkspace } = useAdminWorkspace()
@@ -199,8 +225,9 @@ const CHART_GRID_LINES = 4
 const overview = ref(null)
 const overviewLoading = ref(false)
 const overviewError = ref('')
-const activityPoints = ref([])
+const activityHistory = ref([])
 const activityDays = ref(30)
+const activityPoints = computed(() => activityHistory.value.slice(-activityDays.value))
 const activityLoading = ref(false)
 const activityError = ref('')
 
@@ -232,10 +259,9 @@ async function loadActivity() {
   activityError.value = ''
   try {
     const response = await analyticsGateway.getActivity(30)
-    activityPoints.value = response.points
-    activityDays.value = response.days
+    activityHistory.value = response.points
   } catch (error) {
-    activityPoints.value = []
+    activityHistory.value = []
     activityError.value = analysisErrorMessage(error, '趋势数据')
   } finally {
     activityLoading.value = false
@@ -243,9 +269,7 @@ async function loadActivity() {
 }
 
 // 概览指标不含“待认领课件”；课件认领进度到「课件认领」页查看。
-const overviewMetrics = computed(() => buildOverviewMetrics(overview.value))
-
-const metrics = computed(() => overviewMetrics.value)
+const metrics = computed(() => buildOverviewMetrics(overview.value))
 
 const reviewTarget = computed(() => overview.value?.pendingReviewTarget || null)
 
@@ -285,7 +309,7 @@ const chartTicks = computed(() => {
   const stepX = count > 1 ? chartInnerWidth / (count - 1) : 0
   return points
     .map((point, index) => ({ point, index }))
-    .filter(({ index }) => index % 7 === 0)
+    .filter(({ index }) => index % (count <= 7 ? 2 : 7) === 0)
     .map(({ point, index }) => ({
       index,
       x: roundCoordinate(CHART_PADDING.left + (count === 1 ? chartInnerWidth / 2 : stepX * index)),
@@ -394,9 +418,14 @@ onMounted(() => {
 
 <style scoped>
 .admin-page {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 18px;
+}
+
+@media (min-width: 1050px) {
+  .admin-page { grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); }
+  .dash-head, .dash-overview { grid-column: 1 / -1; }
 }
 
 /* ------------------------------------------------------------------ */
@@ -404,24 +433,38 @@ onMounted(() => {
 /* ------------------------------------------------------------------ */
 .dash-head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: 18px;
+  gap: 16px;
   flex-wrap: wrap;
-  padding: 24px 26px;
-  border-radius: var(--r-lg);
+  padding: 20px 26px;
+  background: var(--butter);
 }
 
 .dash-head__copy {
   display: flex;
-  flex-direction: column;
-  gap: 8px;
+  align-items: center;
+  gap: 16px;
   min-width: 0;
 }
 
-.dash-head__title {
-  font-size: clamp(1.5rem, 2.6vw, 2.1rem);
+.review-print { width: clamp(62px, 9vw, 100px); flex-shrink: 0; }
+.stamp {
+  transform-origin: 76px 62px;
+  animation: stamp-in var(--dur) var(--ease-spring) .15s backwards;
 }
+
+@keyframes stamp-in {
+  from { transform: scale(1.45) rotate(-16deg); opacity: 0; }
+}
+
+.dash-head__title {
+  font-size: clamp(1.4rem, 3vw, 2.25rem);
+  overflow-wrap: anywhere;
+  margin-top: 4px;
+}
+
+.dash-quick .btn { min-height: 44px; }
 
 .dash-quick {
   display: flex;
@@ -559,8 +602,7 @@ onMounted(() => {
 .trend-chart__axis text {
   fill: var(--text-3);
   font-family: var(--font-mono);
-  font-size: 10px;
-  letter-spacing: 0.02em;
+  font-size: 16px;
 }
 
 .trend-chart__line {
@@ -569,6 +611,12 @@ onMounted(() => {
   stroke-linecap: round;
   stroke-linejoin: round;
   vector-effect: non-scaling-stroke;
+  stroke-dasharray: 1;
+  animation: plot-line var(--dur-slow) var(--ease-out);
+}
+
+@keyframes plot-line {
+  from { stroke-dashoffset: 1; }
 }
 
 .trend-chart__line.is-submissions {
@@ -640,6 +688,8 @@ onMounted(() => {
 }
 
 .activity-row__name {
+  overflow-wrap: anywhere;
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -706,13 +756,13 @@ onMounted(() => {
 
 @media (max-width: 1024px) {
   .dash-metrics {
-    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
 @media (max-width: 768px) {
   .dash-head {
-    padding: 18px;
+    padding: 14px;
     gap: 14px;
   }
 
@@ -721,6 +771,25 @@ onMounted(() => {
     margin-left: 0;
   }
 
+  .dash-quick .btn {
+    flex: 1 0 auto;
+    padding-inline: 8px;
+    gap: 4px;
+  }
+
+  .dash-metrics {
+    gap: 10px;
+  }
+
+  .dash-metrics .stat-card {
+    min-width: 0;
+    padding: 12px 10px;
+    overflow-wrap: anywhere;
+  }
+
+  .dash-metrics .stat-label { font-size: .73rem; }
+  .dash-metrics .stat-value { font-size: 1.45rem; }
+  .trend-chart__axis text { font-size: 23px; }
   .trend-chart__foot {
     gap: 10px;
   }

@@ -791,6 +791,8 @@ onMounted(async () => {
 }
 
 @media (max-width: 768px) {
+  .overview__tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .overview__tabs .seg__btn { justify-content: center; padding-inline: 4px; white-space: nowrap; }
   .overview {
     gap: 12px;
   }
@@ -855,5 +857,8 @@ onMounted(async () => {
     margin-left: 4px;
     font-size: 0.68rem;
   }
+}
+@media (max-width: 390px) {
+  .overview__tabs .seg__btn i { display: none; }
 }
 </style>

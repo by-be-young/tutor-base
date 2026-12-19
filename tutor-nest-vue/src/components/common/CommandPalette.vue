@@ -7,9 +7,11 @@
           <div class="palette__search">
             <i class="fas fa-magnifying-glass" aria-hidden="true"></i>
             <input ref="inputRef" v-model="query" type="text" class="palette__input"
-              placeholder="搜索页面、学科或操作…" aria-label="搜索页面、学科或操作" @keydown.down.prevent="move(1)"
-              @keydown.up.prevent="move(-1)" @keydown.enter.prevent="run(selectedCommand)" />
-            <kbd class="kbd">ESC</kbd>
+              :placeholder="searchHint" :aria-label="searchHint" @keydown.down.prevent="move(1)"
+              @keydown.up.prevent="move(-1)" @keydown.enter="!$event.isComposing && run(selectedCommand)" />
+            <button type="button" class="palette__close" aria-label="关闭搜索" @click="uiStore.closePalette()">
+              <i class="fas fa-xmark" aria-hidden="true"></i>
+            </button>
           </div>
 
           <div class="palette__body">
@@ -69,6 +71,9 @@ const query = ref('')
 const selectedId = ref('')
 const inputRef = ref(null)
 
+const searchHint = computed(() => authStore.isLoggedIn && !authStore.isAdministrator
+  ? '搜索讲义、学科或操作' : '搜索页面或操作')
+
 const SUBJECT_TINTS = {
   高中化学: 'linear-gradient(135deg, #0f8f7c, #7cc5f0)',
   高中英语: 'linear-gradient(135deg, #ed4b2a, #ffc53d)',
@@ -126,7 +131,7 @@ const allGroups = computed(() => {
       hint: checkinStore.todayCheckedIn ? '今天已经签过啦' : '领取今日积分',
       icon: 'fas fa-calendar-check',
       action: 'checkin',
-      meta: checkinStore.todayCheckedIn ? '已完成' : '+100',
+      meta: checkinStore.todayCheckedIn ? '已完成' : `+${checkinStore.pointsPerCheckIn}`,
       tint: 'linear-gradient(135deg, #ffc53d, #ed4b2a)'
     })
     actions.push({
@@ -145,7 +150,9 @@ const allGroups = computed(() => {
     )
   }
 
-  const subjects = [...new Set(blogStore.blogData.map(article => article.series).filter(Boolean))]
+  const ids = new Set(authStore.getPermissionIds().map(Number))
+  const articles = authStore.isLoggedIn ? blogStore.blogData.filter(article => ids.has(Number(article.id))) : []
+  const subjects = [...new Set(articles.map(article => article.series).filter(Boolean))]
   const subjectItems = subjects.map(name => ({
     id: `subject-${name}`,
     label: name,
@@ -159,12 +166,17 @@ const allGroups = computed(() => {
   return [
     { label: '快速跳转', items: navigation },
     ...(subjectItems.length ? [{ label: '学科地图', items: subjectItems }] : []),
-    { label: '快捷操作', items: actions }
+    { label: '快捷操作', items: actions },
+    { label: '讲义', items: articles.map(article => ({
+      id: `article-${article.id}`, label: article.title, hint: article.series, meta: '讲义',
+      to: `/blog/${article.id}`, icon: 'fas fa-file-lines'
+    })) }
   ]
 })
 
 const filteredGroups = computed(() => {
   const keyword = query.value.trim().toLowerCase()
+  if (!uiStore.paletteOpen) return []
   return allGroups.value
     .map(group => ({
       ...group,
@@ -189,18 +201,23 @@ watch(flatCommands, (items) => {
 })
 
 watch(query, () => {
+  nextTick(() => document.querySelector('.palette__body')?.scrollTo({ top: 0 }))
   selectedId.value = flatCommands.value[0]?.id || ''
 })
 
+let returnFocus
 watch(() => uiStore.paletteOpen, async (open) => {
-  if (open) {
-    query.value = ''
-    selectedId.value = ''
-    await nextTick()
-    inputRef.value?.focus()
-    if (authStore.isLoggedIn && !blogStore.blogData.length) {
-      blogStore.loadArticleData()
-    }
+  if (!open) {
+    returnFocus?.focus({ preventScroll: true })
+    return
+  }
+  returnFocus = document.activeElement
+  query.value = ''
+  selectedId.value = ''
+  await nextTick()
+  inputRef.value?.focus()
+  if (authStore.isLoggedIn && !authStore.isAdministrator && !blogStore.isLoading && !blogStore.blogData.length) {
+    blogStore.loadArticleData()
   }
 })
 
@@ -210,6 +227,7 @@ function move(step) {
   const currentIndex = items.findIndex(item => item.id === selectedCommand.value?.id)
   const nextIndex = (currentIndex + step + items.length) % items.length
   selectedId.value = items[nextIndex].id
+  nextTick(() => document.querySelector('.palette__item.is-selected')?.scrollIntoView({ block: 'nearest', behavior: 'instant' }))
 }
 
 function run(item) {
@@ -224,7 +242,6 @@ function run(item) {
       showToast('今天已经签到过了', 'info')
       return
     }
-    if (router.currentRoute.value.path !== '/tasks') router.push('/tasks')
     checkinStore.openModal()
     return
   }
@@ -240,6 +257,7 @@ function run(item) {
 
 function onGlobalKeydown(event) {
   const key = String(event.key || '').toLowerCase()
+  if (event.isComposing || checkinStore.modalVisible) return
   if ((event.metaKey || event.ctrlKey) && key === 'k') {
     event.preventDefault()
     uiStore.togglePalette()
@@ -254,7 +272,6 @@ function onGlobalKeydown(event) {
 
 onMounted(() => {
   document.addEventListener('keydown', onGlobalKeydown)
-  if (!blogStore.blogData.length) blogStore.loadArticleData()
 })
 
 onBeforeUnmount(() => document.removeEventListener('keydown', onGlobalKeydown))
@@ -268,11 +285,22 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onGlobalKeydown))
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  padding: 12vh 18px 24px;
+  padding: min(12dvh, 100px) 16px max(16px, env(safe-area-inset-bottom));
   background: rgba(28, 26, 20, 0.4);
 }
 
+.palette__close {
+  flex: 0 0 40px;
+  height: 40px;
+  border-radius: var(--r-full);
+  background: var(--paper-1);
+  border: 1.5px solid var(--ink);
+}
+
 .palette {
+  display: flex;
+  flex-direction: column;
+  max-height: 100%;
   width: min(680px, 100%);
   border-radius: 16px;
   border: 2px solid var(--ink);
@@ -296,6 +324,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onGlobalKeydown))
 }
 
 .palette__input {
+  min-width: 0;
   flex: 1;
   height: 30px;
   border: 0;
@@ -367,6 +396,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onGlobalKeydown))
 }
 
 .palette__item-label {
+  overflow-wrap: anywhere;
   font-size: 0.9rem;
   font-weight: 700;
 }
@@ -462,7 +492,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onGlobalKeydown))
 
 @media (max-width: 768px) {
   .palette-backdrop {
-    padding-top: 8vh;
+    padding-top: max(10px, env(safe-area-inset-top));
   }
 
   .palette__foot {

@@ -23,13 +23,12 @@
 
 <script setup>
 import { computed, onMounted } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/authStore'
 import { useCheckinStore } from '@/stores/checkinStore'
 import { showToast } from '@/utils/toast'
 
 const route = useRoute()
-const router = useRouter()
 const authStore = useAuthStore()
 const checkinStore = useCheckinStore()
 
@@ -45,6 +44,7 @@ const rightItems = computed(() => [
 
 function isActive(to) {
   if (to === '/') return route.path === '/'
+  if (to === '/wrong-questions') return route.path.startsWith('/wrong-')
   return route.path.startsWith(to)
 }
 
@@ -53,7 +53,6 @@ function openCheckin() {
     showToast('今天已经签到过了，明天见', 'info')
     return
   }
-  if (route.path !== '/tasks') router.push('/tasks')
   checkinStore.openModal()
 }
 

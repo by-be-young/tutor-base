@@ -632,18 +632,30 @@ onBeforeUnmount(() => {
 
 @media (max-width: 760px) {
     .switcher__panel {
-        width: min(360px, calc(100vw - 44px));
-        max-height: min(360px, 58vh);
+        position: fixed;
+        inset: 80px 14px auto;
+        margin: auto;
+        width: min(440px, calc(100vw - 28px));
+        max-height: min(480px, calc(100dvh - 180px - env(safe-area-inset-bottom)));
+        z-index: 150;
     }
 }
 
 @media (max-width: 420px) {
-    .switcher__panel {
-        width: min(320px, calc(100vw - 36px));
-    }
-
     .switcher__trigger .switcher__claim {
         display: none;
     }
+}
+@media (max-height: 480px) {
+    .switcher__panel {
+        position: fixed;
+        z-index: 150;
+        inset: 12px 14px auto;
+        margin: auto;
+        width: min(440px, calc(100vw - 28px));
+        max-height: calc(100dvh - 24px);
+    }
+
+    .switcher__hint { display: none; }
 }
 </style>

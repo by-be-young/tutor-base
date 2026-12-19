@@ -11,7 +11,7 @@
 -->
 <template>
     <div v-if="checkinStore.modalVisible" class="checkin-overlay" @click.self="checkinStore.closeModal()">
-        <div class="checkin-panel" role="dialog" aria-modal="true" aria-labelledby="checkin-title">
+        <div ref="panel" class="checkin-panel" role="dialog" aria-modal="true" aria-labelledby="checkin-title">
             <span class="checkin-riso" aria-hidden="true"></span>
 
             <button type="button" class="modal__close checkin-close" aria-label="关闭签到面板"
@@ -79,7 +79,7 @@
                     <div class="side-stats">
                         <div class="side-stat">
                             <span class="side-stat-label">当前积分</span>
-                            <strong class="side-stat-value">{{ tasksStore.points }}</strong>
+                            <strong class="side-stat-value" :class="{ 'is-long': tasksStore.points >= 1000000 }">{{ tasksStore.points }}</strong>
                         </div>
                         <div class="side-stat">
                             <span class="side-stat-label">连续签到</span>
@@ -112,7 +112,7 @@
                     </button>
 
                     <p class="checkin-tip">
-                        <i class="fas fa-shield-halved"></i> 签到记录由服务端按 Asia/Shanghai 结算
+                        <i class="fas fa-shield-halved"></i> 每天北京时间零点刷新
                     </p>
                 </aside>
             </div>
@@ -129,10 +129,21 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useCheckinStore } from '@/stores/checkinStore'
 import { useTasksStore } from '@/stores/tasksStore'
 import { showToast } from '@/utils/toast'
+
+const panel = ref(null)
+let previousFocus
+watch(panel, element => {
+    if (element) {
+        previousFocus = document.activeElement
+        element.querySelector('.checkin-close')?.focus({ preventScroll: true })
+    } else {
+        previousFocus?.focus({ preventScroll: true })
+    }
+}, { flush: 'post' })
 
 const checkinStore = useCheckinStore()
 const tasksStore = useTasksStore()
@@ -293,7 +304,8 @@ onBeforeUnmount(() => {
 .checkin-panel {
     position: relative;
     width: min(760px, 100%);
-    max-height: 92vh;
+    max-height: min(92dvh, 100%);
+    overscroll-behavior: contain;
     overflow-y: auto;
     padding: 34px 30px 26px;
     border: 2px solid var(--ink);
@@ -392,8 +404,8 @@ onBeforeUnmount(() => {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 34px;
-    height: 34px;
+    width: 40px;
+    height: 40px;
     border: 1.5px solid var(--ink);
     border-radius: 8px;
     background: var(--paper-1);
@@ -571,6 +583,7 @@ onBeforeUnmount(() => {
 }
 
 .side-stat {
+    container-type: inline-size;
     padding: 12px 14px 10px;
     border: 1.5px solid var(--ink);
     border-radius: var(--r-sm);
@@ -605,6 +618,7 @@ onBeforeUnmount(() => {
     font-variant-numeric: tabular-nums;
 }
 
+.side-stat-value.is-long { font-size: min(18cqi, 1.6rem); }
 .side-stat-value small {
     margin-left: 2px;
     font-size: 0.7rem;
@@ -662,7 +676,10 @@ onBeforeUnmount(() => {
 /* ========== 签到按钮 ========== */
 .checkin-btn {
     width: 100%;
-    height: 52px;
+    min-height: 52px;
+    height: auto;
+    padding: 10px;
+    white-space: normal;
     font-size: 1rem;
     font-weight: 800;
 }
@@ -727,12 +744,13 @@ onBeforeUnmount(() => {
 /* ========== 响应式 ========== */
 @media (max-width: 760px) {
     .checkin-overlay {
-        padding: 12px;
+        padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom));
         align-items: flex-start;
     }
 
     .checkin-panel {
-        max-height: 94vh;
+        animation: fade-in var(--dur) var(--ease-out);
+        max-height: min(94dvh, 100%);
         padding: 30px 16px 18px;
         border-radius: var(--r-md);
     }
@@ -742,6 +760,8 @@ onBeforeUnmount(() => {
         gap: 18px;
     }
 
+    .checkin-side { order: -1; gap: 10px; }
+    .checkin-btn { order: -1; }
     .checkin-head {
         margin-bottom: 18px;
     }

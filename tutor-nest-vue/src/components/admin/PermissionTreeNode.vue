@@ -205,6 +205,7 @@ function onToggleAll(event) {
 }
 
 .perm-file__name {
+    overflow-wrap: anywhere;
     font-size: 0.88rem;
     font-weight: 600;
     color: var(--text-1);

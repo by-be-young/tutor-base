@@ -79,12 +79,12 @@
             </section>
 
             <!-- ========== 积分 Hero（集点卡票根） ========== -->
-            <section v-if="activeTab !== 'achievements'" class="hero panel" aria-label="积分总览">
+            <section v-if="activeTab !== 'achievements'" class="hero panel" :class="{ 'hero--tasks': activeTab === 'tasks' }" aria-label="积分总览">
                 <div class="hero-inner">
                     <div class="hero-main">
                         <span class="eyebrow">CURRENT POINTS</span>
                         <span class="hero-points-label">当前积分</span>
-                        <div class="hero-number">
+                        <div class="hero-number" :class="{ 'is-long': tasksStore.points >= 1000000 }">
                             <CountUp :key="tasksStore.points" :value="tasksStore.points" :duration="900" />
                         </div>
                         <p class="hero-next">
@@ -505,7 +505,7 @@ const VALID_TABS = ['tasks', 'achievements', 'collection']
 
 function applyTabFromQuery() {
     const tab = String(route.query.tab || '')
-    if (VALID_TABS.includes(tab)) activeTab.value = tab
+    activeTab.value = VALID_TABS.includes(tab) ? tab : 'tasks'
 }
 
 watch(() => route.query.tab, applyTabFromQuery)
@@ -815,10 +815,14 @@ onBeforeUnmount(() => {
 
 @media (max-width: 768px) {
     .level-banner {
-        padding: 18px;
+        gap: 12px;
+        padding: 14px;
     }
 
+    .level-banner__stat:first-child { display: none; }
+    .level-banner__stat { flex-direction: row; align-items: center; gap: 6px; border: 0; padding: 0; }
     .level-banner__side {
+        gap: 8px;
         width: 100%;
         justify-content: space-between;
     }
@@ -843,7 +847,7 @@ onBeforeUnmount(() => {
 }
 
 .tasks-tabs .seg__btn {
-    height: 38px;
+    height: 40px;
 }
 
 /* ========== 加载骨架 ========== */
@@ -890,6 +894,7 @@ onBeforeUnmount(() => {
 }
 
 .hero-main {
+    container-type: inline-size;
     display: flex;
     flex-direction: column;
     align-items: flex-start;
@@ -2089,7 +2094,10 @@ onBeforeUnmount(() => {
     }
 
     .tasks-tabs .seg__btn {
-        flex: 1;
+        white-space: nowrap;
+        padding: 0 6px;
+        gap: 5px;
+        flex: 1 0 auto;
         justify-content: center;
     }
 
@@ -2102,6 +2110,16 @@ onBeforeUnmount(() => {
         text-shadow: 4px 4px 0 var(--butter);
     }
 
+    /* 手机任务页优先展示任务列表，完整收藏统计可在收藏室查看。 */
+    .hero--tasks .hero-side, .hero--tasks .hero-collage,
+    .hero--tasks .hero-level-note, .hero--tasks .hero-progress, .hero--tasks .eyebrow {
+        display: none;
+    }
+    .hero--tasks .hero-points-label { margin-top: 0; }
+    .hero--tasks .hero-actions { margin-top: 12px; }
+    .hero--tasks .hero-number { font-size: clamp(2rem, 10vw, 3rem); line-height: 1.2; }
+    .hero--tasks .hero-next { margin-top: 8px; }
+    .hero--tasks .hero-inner { gap: 0; }
     .hero-side {
         flex-direction: column;
         align-items: flex-start;
@@ -2186,5 +2204,9 @@ onBeforeUnmount(() => {
     .hero-metrics {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
+}
+.hero-number.is-long { font-size: min(14cqi, 4.5rem); }
+@media (max-width: 380px) {
+    .tasks-tabs .seg__btn i { display: none; }
 }
 </style>

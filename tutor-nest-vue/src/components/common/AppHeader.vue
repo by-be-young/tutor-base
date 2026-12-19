@@ -12,7 +12,7 @@
       </router-link>
 
       <nav class="header__nav" aria-label="主导航">
-        <router-link v-for="item in navItems" :key="item.to" :to="item.to" class="nav-link"
+        <router-link v-for="item in navItems" :key="item.to" :to="item.to" class="nav-link" :aria-label="item.label"
           :class="{ 'is-active': isActive(item) }">
           <i :class="item.icon" aria-hidden="true"></i>
           <span>{{ item.label }}</span>
@@ -23,7 +23,7 @@
         <button type="button" class="search-trigger" aria-label="搜索与跳转" @click="uiStore.openPalette()">
           <i class="fas fa-magnifying-glass" aria-hidden="true"></i>
           <span class="search-trigger__label">搜索</span>
-          <kbd class="kbd search-trigger__kbd">⌘K</kbd>
+          <kbd class="kbd search-trigger__kbd">{{ shortcut }}</kbd>
         </button>
 
         <button v-if="authStore.isLoggedIn && !authStore.isAdministrator" type="button" class="level-chip"
@@ -40,7 +40,7 @@
 
         <template v-if="authStore.isLoggedIn">
           <div ref="userMenuRef" class="user">
-            <button type="button" class="user__trigger" :aria-expanded="userMenuOpen" aria-haspopup="menu"
+            <button type="button" class="user__trigger" :aria-label="`账户菜单 · ${authStore.username}`" :aria-expanded="userMenuOpen" aria-haspopup="menu"
               @click.stop="userMenuOpen = !userMenuOpen">
               <span class="avatar user__avatar">{{ userInitial }}</span>
               <span class="user__meta">
@@ -113,6 +113,7 @@ const scrolled = ref(false)
 const userMenuOpen = ref(false)
 const userMenuRef = ref(null)
 
+const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K'
 const navItems = computed(() => {
   // 管理员使用独立管理台，前台导航只保留工作台入口。
   if (authStore.isAdministrator) {
@@ -444,6 +445,9 @@ onBeforeUnmount(() => {
 }
 
 .user-menu {
+  max-height: calc(100dvh - 94px);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
   position: absolute;
   top: calc(100% + 12px);
   right: 0;
@@ -637,7 +641,9 @@ onBeforeUnmount(() => {
     display: none;
   }
 
+  .header__actions .search-trigger { width: 40px; height: 40px; }
   .user-menu {
+    max-height: calc(100dvh - 166px - env(safe-area-inset-bottom));
     position: fixed;
     top: 68px;
     right: 12px;

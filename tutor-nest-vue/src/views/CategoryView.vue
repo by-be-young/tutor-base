@@ -25,7 +25,7 @@
     blogStore.blogData ──────────────────────────────────────────────────┘
 -->
 <template>
-  <div class="page page--wide category-page">
+  <div class="page page--wide category-page" :class="{ 'unknown-progress': progressLoading || progressError }">
     <!--
       状态一：用户未登录
       路由守卫通常已重定向到首页，这里保留登录引导兜底
@@ -95,15 +95,16 @@
           <p class="map-hero__blurb">{{ subjectTheme.blurb }}</p>
 
           <div class="map-hero__chips">
-            <span class="chip">
-              <i :class="`fas ${subjectTheme.icon}`" aria-hidden="true"></i>{{ currentSubject }}
-            </span>
-            <span class="chip">{{ folderCount }} 个文件夹</span>
-            <span class="chip" :class="{ 'map-hero__chip--alert': pendingTotal > 0 }">
+            <span class="chip">{{ totalArticleCount }} 篇讲义</span>
+            <span class="chip" v-if="folderCount">{{ folderCount }} 个文件夹</span>
+            <button v-if="progressError" class="btn btn--sm btn--warm" @click="refreshProgress">重试加载进度</button>
+            <button v-else type="button" class="chip pending-filter" :disabled="!pendingTotal"
+              :aria-pressed="onlyPending" :class="{ 'map-hero__chip--alert': pendingTotal > 0 }"
+              @click="onlyPending = !onlyPending">
               <i :class="['fas', pendingTotal > 0 ? 'fa-circle-exclamation' : 'fa-circle-check']"
                 aria-hidden="true"></i>
-              {{ pendingTotal > 0 ? `${pendingTotal} 题待提交` : '暂无待提交' }}
-            </span>
+              {{ progressLoading ? '读取进度…' : onlyPending ? '显示全部' : pendingTotal ? `只看待提交 · ${pendingTotal} 题` : '暂无待提交' }}
+            </button>
           </div>
         </div>
 
@@ -122,27 +123,6 @@
         </div>
       </section>
 
-      <!-- 统计条：文章数 / 待提交题数 / 文件夹数 -->
-      <RevealOnScroll :delay="0.05">
-        <div class="stat-grid">
-          <div class="stat-card stat-card--cyan">
-            <div class="stat-value"><CountUp :value="filteredArticles.length" /></div>
-            <div class="stat-label">篇文档已授权</div>
-            <div class="stat-sub">{{ currentSubject }} 系列</div>
-          </div>
-          <div class="stat-card stat-card--coral">
-            <div class="stat-value"><CountUp :value="pendingTotal" /></div>
-            <div class="stat-label">题待提交</div>
-            <div class="stat-sub">来自学习进度</div>
-          </div>
-          <div class="stat-card stat-card--amber">
-            <div class="stat-value"><CountUp :value="folderCount" /></div>
-            <div class="stat-label">个知识文件夹</div>
-            <div class="stat-sub">逐级展开浏览</div>
-          </div>
-        </div>
-      </RevealOnScroll>
-
       <!-- 搜索 + 全部展开/收起 -->
       <RevealOnScroll :delay="0.1">
         <div class="panel panel--tight map-toolbar">
@@ -159,11 +139,11 @@
             </div>
           </div>
 
-          <div class="map-toolbar__actions">
+          <div v-if="folderCount || isSearching || onlyPending" class="map-toolbar__actions">
             <span class="map-toolbar__count">
               显示 <strong class="mono">{{ visibleArticleCount }}</strong> / <span class="mono">{{ totalArticleCount }}</span> 篇
             </span>
-            <button type="button" class="btn btn--sm btn--soft" @click="toggleAllExpanded">
+            <button v-if="folderCount" type="button" class="btn btn--sm btn--soft" @click="toggleAllExpanded">
               <i :class="['fas', allExpanded ? 'fa-compress' : 'fa-expand']" aria-hidden="true"></i>
               {{ allExpanded ? '全部收起' : '全部展开' }}
             </button>
@@ -216,7 +196,7 @@
 
 // ==================== 外部依赖导入 ====================
 
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/authStore'
 import { useArticleStore } from '@/stores/blogStore'
@@ -226,10 +206,9 @@ import { buildProgressMap, hasQuestions, pendingQuestionCount } from '@/utils/su
 // 子组件：目录文件夹节点 / 目录文件节点
 import FolderNode from '@/components/articles/FolderNode.vue'
 import FileNode from '@/components/articles/FileNode.vue'
-// 公共 UI：空状态 / 滚动入场 / 数字滚动
+// 公共 UI：空状态 / 滚动入场
 import EmptyState from '@/components/ui/EmptyState.vue'
 import RevealOnScroll from '@/components/ui/RevealOnScroll.vue'
-import CountUp from '@/components/ui/CountUp.vue'
 
 // ==================== 学科主题（纯展示映射） ====================
 
@@ -299,7 +278,10 @@ const blogStore = useArticleStore()
  * 初始值从路由 query 参数 `subject` 获取
  * @type {import('vue').Ref<string>}
  */
-const currentSubject = ref(route.query.subject || '')
+const currentSubject = computed(() => String(route.query.subject || ''))
+const onlyPending = ref(false)
+const progressLoading = ref(false)
+const progressError = ref(false)
 
 /**
  * 博客提交状态映射表
@@ -373,7 +355,7 @@ const treeData = computed(() => {
 
 /** 搜索过滤后的目录树（不改变数据源） */
 const displayTree = computed(() => {
-  if (!isSearching.value) return treeData.value
+  if (!isSearching.value && !onlyPending.value) return treeData.value
   return filterTree(treeData.value, searchTerm.value)
 })
 
@@ -492,6 +474,7 @@ function filterTree(nodes, term) {
   const result = []
   for (const node of nodes || []) {
     if (node.isFile) {
+      if (onlyPending.value && !submissionStatusMap.value.has(Number(node.blogId))) continue
       if (String(node.name || '').toLowerCase().includes(term)) result.push(node)
       continue
     }
@@ -548,86 +531,40 @@ function navigateToDetail(blogId) {
 }
 
 // 搜索时自动展开命中的文件夹
-watch(searchTerm, (term) => {
-  if (term) setAllExpanded(true)
+watch([searchTerm, onlyPending], ([term, pending]) => {
+  if (term || pending) setAllExpanded(true)
 })
 
-// 切换科目时重置搜索与封面兜底状态
 watch(currentSubject, () => {
-  searchQuery.value = ''
+  clearSearch()
+  onlyPending.value = false
   coverBroken.value = false
+  setAllExpanded(false)
 })
 
-// ==================== 生命周期与监听 ====================
+watch(() => authStore.currentUser?.accountId, id => {
+  if (id) blogStore.loadArticleData()
+}, { immediate: true })
 
-/**
- * 组件挂载后执行：
- * 1. 加载博客数据（从 blogStore 获取全量数据）
- * 2. 根据过滤后的博客 ID 列表，异步加载提交状态
- *
- * 前置条件：用户已登录
- */
-onMounted(async () => {
-  if (authStore.isLoggedIn) {
-    // 触发博客数据加载（异步操作）
-    await blogStore.loadArticleData()
-
-    // 按当前可见课件判断提交状态（清单已带题目数）
-    if (filteredArticles.value.length > 0) {
-      // 批量查询提交状态
-      submissionStatusMap.value = await loadSubmissionStatus(filteredArticles.value)
-    }
-  }
-})
-
-// 服务端会话异步恢复完成后同步加载数据
-watch(() => authStore.isLoggedIn, async (loggedIn) => {
-  if (loggedIn) {
-    await blogStore.loadArticleData()
-    if (filteredArticles.value.length > 0) {
-      submissionStatusMap.value = await loadSubmissionStatus(filteredArticles.value)
-    }
-  }
-})
-
-/**
- * 监听路由 query 参数 subject 的变化
- * 当用户从首页切换科目时，更新当前科目并触发数据重新计算
- *
- * @param {string} newSubject - 新的科目值
- */
-watch(() => route.query.subject, async (newSubject) => {
-  if (newSubject) {
-    currentSubject.value = newSubject
-    // 重新加载提交状态
-    if (authStore.isLoggedIn) {
-      await blogStore.loadArticleData()
-      if (filteredArticles.value.length > 0) {
-        submissionStatusMap.value = await loadSubmissionStatus(filteredArticles.value)
-      }
-    }
-  }
-})
-
-// ==================== 数据加载函数 ====================
-
-/**
- * 批量加载博客提交状态
- *
- * 与批阅中心同一口径：课件有题目即参与，没设答案也按一题未交算，没交齐同样算待提交。
- *
- * @param {Array<object>} articles - 需要判断的课件清单（含 questionCount）
- * @returns {Promise<Map<number, number>>} 返回 blogId → 待提交题数 的映射
- */
-async function loadSubmissionStatus(articles) {
-  if (!articles.length) return new Map()
+let progressRequest = 0
+watch(filteredArticles, refreshProgress, { immediate: true })
+async function refreshProgress() {
+  const request = ++progressRequest
+  const articles = filteredArticles.value
+  submissionStatusMap.value = new Map()
+  progressError.value = false
+  progressLoading.value = articles.length > 0
+  if (!articles.length) return
   let progress
   try {
     progress = await learningGateway.getLearnerProgress()
-  } catch (error) {
-    console.error('加载提交记录失败:', error)
-    return new Map()
+  } catch {
+    if (request === progressRequest) progressError.value = true
+    return
+  } finally {
+    if (request === progressRequest) progressLoading.value = false
   }
+  if (request !== progressRequest) return
   const progressMap = buildProgressMap(progress)
   const result = new Map()
   for (const article of articles) {
@@ -639,7 +576,7 @@ async function loadSubmissionStatus(articles) {
       result.set(blogId, pending)
     }
   }
-  return result
+  submissionStatusMap.value = result
 }
 </script>
 
@@ -918,20 +855,11 @@ async function loadSubmissionStatus(articles) {
   color: var(--text-3);
 }
 
-/* ---------- 统计条 ---------- */
-.stat-card .stat-value {
-  min-height: 1em;
-  display: block;
-}
-
-.stat-card .stat-label {
-  color: var(--ink-soft);
-}
-
-.stat-card .stat-sub {
-  color: var(--ink-soft);
-  opacity: 0.72;
-}
+.pending-filter { min-height: 40px; }
+.pending-filter[aria-pressed="true"] { background: var(--lime); }
+.pending-filter:enabled:active { transform: translateY(2px); }
+.unknown-progress :deep(.file-row__ok), .unknown-progress :deep(.file-row__dot) { display: none; }
+.map-tree-section__hint, .map-hero__title { overflow-wrap: anywhere; }
 
 /* ---------- 工具条 ---------- */
 .map-toolbar {
@@ -994,10 +922,30 @@ async function loadSubmissionStatus(articles) {
   font-weight: 800;
 }
 
+.map-tree > :deep(.file-wrap) {
+  border: 1.5px solid var(--ink);
+  border-radius: var(--r-sm);
+  box-shadow: 2px 2px 0 var(--ink);
+  background: var(--paper-1);
+}
+
+.map-tree > :deep(.file-wrap .file-row) { min-width: 0; padding-inline: 14px; }
+.map-tree > :deep(.file-wrap .file-row__arrow) {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 1.5px solid var(--ink);
+  border-radius: var(--r-full);
+  background: var(--lime);
+  color: var(--ink);
+  opacity: 1;
+}
+
 .map-tree {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 10px;
 }
 
 /* ---------- 加载骨架 ---------- */
@@ -1024,78 +972,36 @@ async function loadSubmissionStatus(articles) {
 
 /* ---------- 响应式 ---------- */
 @media (max-width: 900px) {
-  .map-hero {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .map-hero__cover {
-    padding: 22px 20px 26px;
-  }
-
-  .map-hero__watermark {
-    font-size: clamp(3rem, 15vw, 4.6rem);
-    opacity: 0.15;
-  }
-
-  .map-hero__art {
-    min-height: 250px;
-    border-left: 0;
-    border-top: 1.5px solid var(--ink);
-  }
-
-  .map-hero__photo {
-    width: min(48%, 200px);
-  }
-
-  .map-hero__block {
-    width: 44%;
-    max-width: 190px;
-  }
-
-  .map-hero__tape {
-    left: calc(50% - 82px);
-  }
+  .map-hero { grid-template-columns: minmax(0, 1fr) 32%; }
+  .map-hero__cover { padding: 20px; }
+  .map-hero__art { min-height: 0; }
+  .map-hero__photo { width: 90%; }
+  .map-hero__block { width: 68%; }
+  .map-hero__tape { left: 12%; }
 }
 
-@media (max-width: 760px) {
-  .category-page {
-    gap: 18px;
-  }
-
-  .map-hero__cover {
-    padding: 18px 16px 24px;
-  }
-
-  .map-hero__title {
-    font-size: 2.1rem;
-  }
-
-  .map-hero__title-mark {
-    display: inline-block;
-    margin-left: 0.35rem;
-  }
-
+@media (max-width: 640px) {
+  .category-page { gap: 18px; }
+  .map-hero { position: relative; grid-template-columns: minmax(0, 1fr); }
+  .map-hero__cover { padding: 14px; }
+  .map-hero__title { font-size: 1.65rem; padding-right: 80px; }
+  .map-hero__title-mark, .map-hero__caption, .map-hero__code, .map-hero__kicker,
+  .map-hero__block, .map-hero__blurb, .map-hero__watermark { display: none; }
+  .map-hero__back { height: 40px; }
   .map-hero__art {
-    min-height: 210px;
-    padding: 22px 16px;
+    position: absolute;
+    right: 16px;
+    top: 12px;
+    width: 64px;
+    padding: 0;
+    background: none;
+    border: 0;
+    overflow: visible;
   }
-
-  .map-hero__photo {
-    width: min(56%, 176px);
-    padding: 7px;
-  }
-
-  .map-hero__block {
-    width: 48%;
-    max-width: 160px;
-  }
-
-  .map-hero__tape {
-    top: 18px;
-    left: calc(50% - 70px);
-    width: 86px;
-    height: 22px;
-  }
+  .map-hero__photo { width: 100%; padding: 4px; transform: rotate(6deg); }
+  .map-hero__tape { top: -4px; left: 8px; width: 50px; height: 13px; }
+  .map-hero__chips { align-items: center; }
+  .map-hero__chips span:nth-child(2) { display: none; }
 
   .map-toolbar {
     gap: 10px;
@@ -1111,8 +1017,5 @@ async function loadSubmissionStatus(articles) {
     justify-content: space-between;
   }
 
-  .map-tree {
-    gap: 5px;
-  }
 }
 </style>

@@ -855,6 +855,7 @@ async function confirmDeleteStudent() {
 
     /* 四个筛选项在 390px 下改为 2×2，避免文字被压成竖排 */
     .student-toolbar .seg {
+        border-radius: var(--r-lg);
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 4px;
@@ -863,6 +864,8 @@ async function confirmDeleteStudent() {
     }
 
     .student-toolbar .seg__btn {
+        min-height: 40px;
+        gap: 4px;
         width: 100%;
         min-width: 0;
         height: 38px;

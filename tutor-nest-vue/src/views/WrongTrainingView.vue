@@ -83,6 +83,11 @@
                             <p v-if="!booted" class="field-hint wt-setup__hint">
                                 <span class="spinner"></span> 正在载入错题…
                             </p>
+                            <button v-else-if="wrongQuestionsStore.error" type="button" class="btn btn--warm" @click="loadData">
+                                错题加载失败，点击重试
+                            </button>
+                            <button v-else-if="!trainableQuestions.length && allCount" type="button"
+                                class="btn btn--soft" @click="scope = 'all'">已全部掌握，复习全部错题</button>
                             <p v-else-if="trainableQuestions.length === 0" class="field-error wt-setup__empty">
                                 <i class="fas fa-circle-info"></i>
                                 当前条件下没有可训练的题目，先添加或收集一些错题吧。
@@ -126,7 +131,7 @@
 
                         <div class="wt-brief__stats">
                             <div class="wt-brief__stat is-paper">
-                                <span class="wt-brief__num">{{ wrongQuestionsStore.questions.length }}</span>
+                                <span class="wt-brief__num">{{ allCount }}</span>
                                 <span class="wt-brief__cap">错题总数</span>
                             </div>
                             <div class="wt-brief__stat is-sky">
@@ -489,17 +494,13 @@ const subjectOptions = computed(() => {
     return Array.from(set).sort((a, b) => a.localeCompare(b))
 })
 
-// 待训练题目（按学科 + 范围过滤）
-const trainableQuestions = computed(() => {
-    return wrongQuestionsStore.questions.filter(q => {
-        if (subjectFilter.value && resolvedOf(q).subject !== subjectFilter.value) return false
-        if (scope.value === 'unmastered' && q.mastered) return false
-        return true
-    })
-})
-
-const allCount = computed(() => wrongQuestionsStore.questions.length)
-const unmasteredCount = computed(() => wrongQuestionsStore.questions.filter(q => !q.mastered).length)
+// 统计与开始训练共用学科范围。
+const subjectQuestions = computed(() => wrongQuestionsStore.questions.filter(question =>
+    !subjectFilter.value || resolvedOf(question).subject === subjectFilter.value))
+const unmastered = computed(() => subjectQuestions.value.filter(question => !question.mastered))
+const trainableQuestions = computed(() => scope.value === 'unmastered' ? unmastered.value : subjectQuestions.value)
+const allCount = computed(() => subjectQuestions.value.length)
+const unmasteredCount = computed(() => unmastered.value.length)
 
 // ========== 训练会话 ==========
 // 训练项：{ q, resolved, answer, status, masteredDone }
@@ -766,6 +767,7 @@ function handleKeydown(event) {
 const booted = ref(false)
 
 async function loadData() {
+    booted.value = false
     try {
         await blogStore.loadArticleData()
         const studentId = wrongQuestionsStore.getStudentId(authStore.currentUser)

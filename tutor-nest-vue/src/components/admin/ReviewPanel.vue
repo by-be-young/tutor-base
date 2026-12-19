@@ -1,6 +1,6 @@
 <!-- src/components/admin/ReviewPanel.vue -->
 <template>
-    <div class="panel review-panel">
+    <div class="panel review-panel" :class="{ 'has-detail': selectedArticle }">
         <header class="panel-head review-head">
             <div class="review-head__copy">
                 <h2 class="panel-title">
@@ -47,7 +47,7 @@
             </p>
 
             <div class="review-layout">
-                <section class="review-list" aria-label="批阅文章列表">
+                <section ref="list" tabindex="-1" class="review-list" aria-label="批阅文章列表">
                     <div v-if="loadingProgress" class="review-skeletons" aria-hidden="true">
                         <div class="skeleton review-skeleton"></div>
                         <div class="skeleton review-skeleton"></div>
@@ -72,7 +72,7 @@
 
                     <EmptyState v-else-if="coursewareStatus === 'empty'" icon="fas fa-hand-holding-heart"
                         title="你还没有可见课件"
-                        text="先到课件页认领学科或课件。" />
+                        text="先到课件页发布课件。" />
 
                     <EmptyState v-else-if="grantedArticleCount === 0" icon="fas fa-shield-halved"
                         title="该学员尚未开通内容授权"
@@ -91,7 +91,20 @@
                     </div>
                 </section>
 
-                <section class="review-detail" aria-live="polite">
+                <section ref="detail" tabindex="-1" class="review-detail" aria-label="批阅详情">
+                    <div v-if="selectedArticle" class="review-navigation">
+                        <span class="review-context" :title="currentStudentName + ' · ' + selectedArticle.title">
+                            {{ currentStudentName }} · {{ selectedArticle.title }}
+                        </span>
+                        <button type="button" class="btn btn--ghost btn--sm review-back" @click="backToList">
+                            <i class="fas fa-arrow-left" aria-hidden="true"></i> 文章列表
+                        </button>
+                        <button v-if="pendingQuestions.length" type="button" class="btn btn--warm btn--sm"
+                            @click="nextPending">定位待批题 · {{ pendingQuestions.length }}
+                            <i class="fas fa-crosshairs" aria-hidden="true"></i>
+                        </button>
+                        <span v-else-if="selectedArticle.questions.length" class="chip chip--lime" role="status">暂无待批题</span>
+                    </div>
                     <EmptyState v-if="!selectedArticle" icon="fas fa-hand-pointer" title="选择一篇文章开始批阅"
                         text="点击文章后，这里会显示学员作答与参考答案。" />
 
@@ -145,7 +158,7 @@
                             :text="selectedProgress ? '学员提交作答后，题目会出现在这里。' : '答案设置好后学员才能提交，作答会出现在这里。'" />
 
                         <div v-else class="review-questions">
-                            <article v-for="question in selectedArticle.questions" :key="question.questionId"
+                            <article tabindex="-1" v-for="question in selectedArticle.questions" :key="question.questionId"
                                 :id="`review-question-${question.questionId}`"
                                 class="review-card" :class="[`is-tone-${currentTone}`, { 'is-deep-linked': highlightedQuestionId === question.questionId }]">
                                 <header class="review-card__head">
@@ -177,7 +190,7 @@
                                     <span class="text-xs text-dim">批阅结果</span>
                                     <div class="review-choices">
                                         <button v-for="option in reviewOptions" :key="option.value" type="button"
-                                            class="review-choice"
+                                            class="review-choice" :aria-pressed="question.reviewResult === option.value"
                                             :class="[`is-${option.value}`, { 'is-active': question.reviewResult === option.value }]"
                                             :disabled="!question.submitted || question.saving"
                                             @click="reviewQuestion(question, option.value)">
@@ -234,6 +247,36 @@ const loadingProgress = ref(false)
 const progressError = ref('')
 
 const selectedArticle = ref(null)
+const list = ref(null)
+const detail = ref(null)
+const pendingQuestions = computed(() => (selectedArticle.value?.questions || [])
+    .filter(question => question.reviewStatus === 'pending'))
+let previousFile = null
+
+function reveal(element, block = 'start') {
+    element?.focus({ preventScroll: true })
+    element?.scrollIntoView({ block })
+}
+
+function focusQuestion(id) {
+    const card = document.getElementById(`review-question-${id}`)
+    if (!card) return
+    highlightedQuestionId.value = String(id)
+    reveal(card, 'center')
+}
+
+function nextPending() {
+    const rows = selectedArticle.value.questions
+    const start = rows.findIndex(row => row.questionId === highlightedQuestionId.value)
+    const next = rows.slice(start + 1).find(row => row.reviewStatus === 'pending') || pendingQuestions.value[0]
+    if (next) focusQuestion(next.questionId)
+}
+
+async function backToList() {
+    selectedArticle.value = null
+    await nextTick()
+    reveal(previousFile?.isConnected ? previousFile : list.value, 'nearest')
+}
 
 const reviewOptions = [
     { value: 'correct', label: '正确', icon: 'fa-check' },
@@ -434,6 +477,7 @@ function buildTree(articles) {
 }
 
 function selectSubject(subject) {
+    if (currentSubject.value !== subject) selectedArticle.value = null
     currentSubject.value = subject
     keyword.value = ''
 }
@@ -462,22 +506,25 @@ function statusIcon(question) {
     return icons[question.reviewResult] || 'fa-circle-check'
 }
 
+let progressRequest = 0
 async function loadSubmissionStatus() {
+    const request = ++progressRequest
+    loadingProgress.value = Boolean(props.selectedStudentId)
+    progressError.value = ''
     if (!props.selectedStudentId) {
         articleProgress.value = new Map()
         return
     }
-    loadingProgress.value = true
-    progressError.value = ''
     try {
         const data = await learningGateway.getAdministratorProgress(props.selectedStudentId)
-        articleProgress.value = buildProgressMap(data)
+        if (request === progressRequest) articleProgress.value = buildProgressMap(data)
     } catch (error) {
+        if (request !== progressRequest) return
         console.error('加载提交记录失败:', error)
         articleProgress.value = new Map()
         progressError.value = '提交记录加载失败，请稍后刷新重试。'
     } finally {
-        loadingProgress.value = false
+        if (request === progressRequest) loadingProgress.value = false
     }
 }
 
@@ -486,9 +533,18 @@ async function openArticle(blogId) {
     const blog = props.blogData.find(item => Number(item.id) === Number(blogId))
     if (!blog) return
 
+    if (list.value?.contains(document.activeElement)) previousFile = document.activeElement
+    highlightedQuestionId.value = ''
     selectedArticle.value = { ...blog, questions: [], loading: true, error: '' }
+    const request = selectedArticle.value
+    if (window.matchMedia('(max-width: 1024px)').matches) {
+        await nextTick()
+        if (request !== selectedArticle.value) return
+        reveal(detail.value)
+    }
     try {
         const state = await learningGateway.getAdministratorState(blogId, props.selectedStudentId)
+        if (request !== selectedArticle.value) return
         const questions = (state?.questions || []).map(item => {
             const submission = item.submission || null
             return {
@@ -510,7 +566,9 @@ async function openArticle(blogId) {
         })
         questions.forEach((question, index) => { question.index = index + 1 })
         selectedArticle.value = { ...blog, questions, loading: false, error: '' }
+        return selectedArticle.value
     } catch (error) {
+        if (request !== selectedArticle.value) return
         selectedArticle.value = {
             ...blog,
             questions: [],
@@ -533,15 +591,12 @@ async function openDeepLinkedArticle() {
 
     currentSubject.value = blog.series
     if (props.initialFilter) activeFilter.value = props.initialFilter
-    await openArticle(blog.id)
-
-    if (deepLinkQuestionId.value) {
-        highlightedQuestionId.value = String(deepLinkQuestionId.value)
-        await nextTick()
-        document.getElementById(`review-question-${highlightedQuestionId.value}`)
-            ?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-    }
     deepLinkArticleId.value = null
+    const article = await openArticle(blog.id)
+    await nextTick()
+    if (article && article === selectedArticle.value && deepLinkQuestionId.value) {
+        focusQuestion(deepLinkQuestionId.value)
+    }
 }
 
 watch(
@@ -566,6 +621,10 @@ async function reviewQuestion(question, result) {
     question.saving = true
     try {
         await learningGateway.review(article.id, props.selectedStudentId, question.questionId, result)
+        if (article !== selectedArticle.value) {
+            await loadSubmissionStatus()
+            return
+        }
         question.reviewStatus = 'reviewed'
         question.reviewResult = result
         const labels = { correct: '正确', partial: '半对', wrong: '错误' }
@@ -580,6 +639,8 @@ async function reviewQuestion(question, result) {
 
 watch(() => props.selectedStudentId, () => {
     selectedArticle.value = null
+    articleProgress.value = new Map()
+    previousFile = null
     loadSubmissionStatus()
 })
 
@@ -613,7 +674,7 @@ onMounted(() => {
 
 <style scoped>
 .review-panel {
-    overflow: hidden;
+    overflow: clip;
 }
 
 .review-head {
@@ -650,7 +711,6 @@ onMounted(() => {
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    height: 36px;
     padding: 0 14px;
     border-radius: var(--r-full);
     border: 1px solid var(--line);
@@ -658,7 +718,10 @@ onMounted(() => {
     color: var(--text-2);
     font-size: 0.8rem;
     font-weight: 600;
-    white-space: nowrap;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    min-height: 40px;
+    height: auto;
     transition: border-color var(--dur), background var(--dur), color var(--dur), box-shadow var(--dur);
 }
 
@@ -703,7 +766,33 @@ onMounted(() => {
     gap: 8px;
 }
 
+.review-navigation {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    justify-content: space-between;
+    position: sticky;
+    top: 66px;
+    padding-block: 6px;
+    background: var(--paper-0);
+    z-index: 2;
+}
+
+.review-context {
+    min-width: 0;
+    flex: 1 1 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-size: .82rem;
+    font-weight: 700;
+}
+
+.review-card:focus { outline-offset: -4px; }
+.review-back { display: none; }
 .review-layout {
+    overflow-wrap: anywhere;
     display: grid;
     grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.25fr);
     gap: 16px;
@@ -822,8 +911,8 @@ onMounted(() => {
 }
 
 .review-card.is-deep-linked {
-    border-color: var(--accent, #ffb84d);
-    box-shadow: 0 0 0 2px rgba(255, 184, 77, 0.35), 0 0 24px rgba(255, 184, 77, 0.18);
+    border-color: var(--cobalt);
+    box-shadow: 3px 3px 0 var(--cobalt);
 }
 
 .review-card__head {
@@ -947,6 +1036,7 @@ onMounted(() => {
 }
 
 .review-choice {
+    min-height: 40px;
     display: inline-flex;
     align-items: center;
     gap: 6px;
@@ -1004,6 +1094,23 @@ onMounted(() => {
         grid-template-columns: minmax(0, 1fr);
     }
 
+    .review-back { display: inline-flex; }
+    .has-detail .review-list,
+    .has-detail .review-toolbar,
+    .has-detail .review-subjects,
+    .review-panel:not(.has-detail) .review-detail,
+    .review-head { display: none; }
+
+    .review-panel.has-detail .review-body-wrap { padding: 0; }
+    .review-detail {
+        padding: 8px 12px 14px;
+        scroll-margin-top: 8px;
+        animation: fade-up var(--dur) var(--ease-out);
+    }
+    .review-card { scroll-margin-block: 90px 12px; }
+    .review-navigation .btn { padding-inline: 6px; font-size: .76rem; gap: 4px; }
+    .review-navigation { gap: 4px; }
+    .review-context { flex-basis: 100%; }
     .review-list {
         max-height: none;
         overflow: visible;
@@ -1022,6 +1129,8 @@ onMounted(() => {
         padding: 18px;
     }
 
+    .review-choices { width: 100%; }
+    .review-choices .review-choice { flex: 1; padding: 0 4px; justify-content: center; }
     .review-card__answers {
         grid-template-columns: minmax(0, 1fr);
     }
@@ -1214,6 +1323,7 @@ onMounted(() => {
 
     /* 四个批阅筛选项在窄屏改为 2×2，文字完整展示 */
     .review-toolbar .seg {
+        border-radius: var(--r-lg);
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 4px;
@@ -1224,8 +1334,8 @@ onMounted(() => {
     .review-toolbar .seg__btn {
         width: 100%;
         min-width: 0;
-        height: 38px;
-        padding: 0 8px;
+        min-height: 40px;
+        padding: 0 4px;
         justify-content: center;
         white-space: nowrap;
         font-size: 0.78rem;

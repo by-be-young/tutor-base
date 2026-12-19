@@ -453,7 +453,7 @@ watch(() => props.selectedStudentId, () => {
 
     .perm-footer {
         position: sticky;
-        bottom: calc(72px + env(safe-area-inset-bottom, 0px));
+        bottom: calc(84px + env(safe-area-inset-bottom, 0px));
         z-index: 8;
         margin: 0 12px 12px;
         padding: 12px 14px;
@@ -477,5 +477,8 @@ watch(() => props.selectedStudentId, () => {
     }
 }
 
-/* 旧版 420px 的整宽按钮已由 760px 的双列网格取代 */
+@media (max-height: 480px) {
+    .perm-body { padding-bottom: 18px; }
+    .perm-footer { position: static; }
+}
 </style>

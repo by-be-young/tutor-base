@@ -55,6 +55,12 @@
 
             <!-- 阅读工具条：字号 / 专注 / 目录 / 答题卡 / 布局 -->
             <div class="reader-tools" role="toolbar" aria-label="阅读工具">
+                <select class="reader-size-select" aria-label="正文字号" :value="fontScale"
+                    @change="setFontScale($event.target.value)">
+                    <option v-for="option in FONT_SCALE_OPTIONS" :key="option.value" :value="option.value">
+                        {{ option.label }}号
+                    </option>
+                </select>
                 <div class="seg reader-fontsize" role="group" aria-label="正文字号">
                     <button v-for="option in FONT_SCALE_OPTIONS" :key="option.value" type="button"
                         class="seg__btn reader-fontsize__btn" :class="{ 'is-active': fontScale === option.value }"
@@ -116,7 +122,7 @@
         </div>
 
         <!-- 悬浮提交按钮 -->
-        <div v-if="showFab" class="fab-container">
+        <div v-if="showFab" class="fab-container" :class="{ 'fab-container--single': questionCount === 1 }">
             <button class="fab-btn" :class="fabStatusClass" :disabled="isSubmitting"
                 :aria-label="currentMode === 'answer' ? '保存标准答案' : '提交答案'" @click="handleFabClick"
                 v-html="fabButtonHtml"></button>
@@ -390,10 +396,8 @@ function handleReaderKeydown(event) {
 }
 
 // ========== 计算属性 ==========
-const blogId = computed(() => {
-    const id = route.params.id
-    return id ? parseInt(id, 10) : null
-})
+// App.vue 以 route.path 为实例键。离场时全局路由已指向下一篇，保存仍须使用本篇 ID。
+const blogId = ref(Number(route.params.id) || null)
 
 const currentArticle = computed(() => {
     return blogStore.blogData.find(b => b.id === blogId.value)
@@ -430,7 +434,7 @@ function openPreviewEditor() {
 }
 
 const showFab = computed(() => {
-    return currentMode.value === 'study' || currentMode.value === 'answer'
+    return slotNodes.value.size > 0 && ['study', 'answer'].includes(currentMode.value)
 })
 
 const fabButtonHtml = computed(() => {
@@ -1919,7 +1923,7 @@ function handleVisibilityChange() {
 
 // ========== 路由监听 ==========
 watch(
-    () => [route.params.id, route.query.mode, route.query.studentId],
+    [() => route.query.mode, () => route.query.studentId],
     () => {
         autoSaveCurrentMode()
         closePdfExport()
@@ -1944,7 +1948,9 @@ onMounted(async () => {
     if (route.query.mode !== 'preview') {
         await blogStore.loadArticleData()
     }
+    if (!detailBodyRef.value) return
     await loadContent()
+    if (!detailBodyRef.value) return
     breakpointMql.addEventListener('change', handleBreakpointChange)
     window.addEventListener('pagehide', handlePageHide)
     document.addEventListener('visibilitychange', handleVisibilityChange)
@@ -2025,10 +2031,10 @@ onUnmounted(() => {
 
 .reader-hero__halftone {
     position: absolute;
-    right: -26px;
-    top: -30px;
-    width: 190px;
-    height: 150px;
+    right: 0;
+    top: 0;
+    width: 164px;
+    height: 120px;
     background-image: radial-gradient(var(--cobalt) 2px, transparent 2.4px);
     background-size: 13px 13px;
     opacity: 0.14;
@@ -2078,6 +2084,7 @@ onUnmounted(() => {
 }
 
 .reader-title {
+    overflow-wrap: anywhere;
     position: relative;
     margin: 12px 0 16px;
     font-family: var(--font-display);
@@ -2146,6 +2153,8 @@ onUnmounted(() => {
     background: var(--paper-1);
     box-shadow: 4px 4px 0 var(--ink);
 }
+
+.reader-size-select { display: none; }
 
 .reader-fontsize {
     flex-shrink: 0;
@@ -3497,8 +3506,9 @@ onUnmounted(() => {
     }
 
     .reader-fontsize__btn {
-        min-width: 34px;
-        padding: 0 10px;
+        min-width: 40px;
+        height: 40px;
+        padding: 0 8px;
     }
 
     .reader-sheet {
@@ -3506,8 +3516,12 @@ onUnmounted(() => {
         box-shadow: 4px 4px 0 var(--ink);
     }
 
-    .detail-body {
-        --reader-fs: 1rem;
+    .reader--fs-sm { --reader-fs: .94rem; }
+    .reader--fs-md { --reader-fs: 1rem; }
+    .reader--fs-lg { --reader-fs: 1.16rem; }
+
+    .reader :deep(.question-textarea) {
+        scroll-margin-block: 64px 76px;
     }
 
     .detail-body :deep(th),
@@ -3531,11 +3545,7 @@ onUnmounted(() => {
         left: 10px;
         right: 10px;
         bottom: calc(88px + env(safe-area-inset-bottom));
-        padding: 8px 10px;
-        border: 2px solid var(--ink);
-        border-radius: 16px;
-        background: var(--paper-0);
-        box-shadow: 0 3px 0 rgba(28, 26, 20, 0.12);
+        padding-inline: 4px;
     }
 
     .fab-btn {
@@ -3584,6 +3594,46 @@ onUnmounted(() => {
     .reader-tools {
         padding: 5px;
     }
+}
+
+/* 窄屏用系统字号选择器，为目录、答题卡和 PDF 留出同一行。 */
+@media (max-width: 450px) {
+    .reader-fontsize { display: none; }
+
+    .reader-size-select {
+        display: block;
+        width: 76px;
+        height: 40px;
+        padding-inline: 8px 2px;
+        border: 1.5px solid var(--ink);
+        border-radius: var(--r-full);
+        background: var(--paper-0);
+        color: var(--ink);
+        font: 700 16px var(--font-body);
+        box-shadow: 2px 2px 0 var(--ink);
+    }
+
+    .reader-tools { justify-content: space-between; gap: 2px; }
+    .reader-tool { min-width: 40px; padding-inline: 5px; }
+    .reader-tools:has(.reader-tool:nth-of-type(6)) .reader-tool--pdf span { display: none; }
+}
+
+@media (max-width: 350px) {
+    .reader-size-select { width: 64px; padding-inline: 5px 0; }
+    .reader-tool--pdf span { display: none; }
+}
+
+/* 单题讲义的提交紧接答题卡，避免首屏浮层盖住唯一的输入框。 */
+@media (max-width: 768px) {
+    .fab-container--single { position: static; margin-top: 18px; }
+    .reader:has(.fab-container--single) { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+}
+
+/* 横屏与短窗口优先给正文留空间，提交位于文章末尾。 */
+@media (max-height: 500px) and (max-width: 768px) {
+    .reader-tools, .fab-container { position: static; }
+    .fab-container { margin-top: 18px; }
+    .reader { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
 }
 
 /* ---------- 客户端 PDF 导出：屏幕外版面 + 结果弹窗 ---------- */

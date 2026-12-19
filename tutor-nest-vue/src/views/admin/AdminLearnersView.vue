@@ -305,9 +305,14 @@ onMounted(loadWorkspace)
     font-size: 0.76rem;
   }
 
+  .admin-tabs:has(> :nth-child(4)) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    border-radius: var(--r-lg);
+  }
+
   .admin-tabs {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 5px;
     width: 100%;
     padding: 5px;
@@ -324,5 +329,8 @@ onMounted(loadWorkspace)
     white-space: nowrap;
     font-size: 0.8rem;
   }
+}
+@media (max-width: 420px) {
+  .admin-tabs .seg__btn i { display: none; }
 }
 </style>

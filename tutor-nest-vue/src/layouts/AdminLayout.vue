@@ -24,11 +24,11 @@
           <button type="button" class="admin-search" aria-label="搜索与跳转" @click="uiStore.openPalette()">
             <i class="fas fa-magnifying-glass" aria-hidden="true"></i>
             <span class="admin-search__label">搜索</span>
-            <kbd class="kbd admin-search__kbd">⌘K</kbd>
+            <kbd class="kbd admin-search__kbd">{{ shortcut }}</kbd>
           </button>
 
           <div ref="userMenuRef" class="admin-user">
-            <button type="button" class="admin-user__trigger" :aria-expanded="userMenuOpen" aria-haspopup="menu"
+            <button type="button" class="admin-user__trigger" :aria-label="`账户菜单 · ${authStore.username}`" :aria-expanded="userMenuOpen" aria-haspopup="menu"
               @click.stop="userMenuOpen = !userMenuOpen">
               <span class="avatar admin-user__avatar">{{ userInitial }}</span>
               <span class="admin-user__meta">
@@ -114,6 +114,7 @@ const userMenuRef = ref(null)
 
 // 导航只保留 5 项（答案/共享并入课件，注册审核并入学员，编辑不再是独立入口）。
 // 顺序固定：移动端底部导航的最中心一格必须是「工作台」。
+const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K'
 const navItems = computed(() => [
   { to: '/admin/learners', label: '学员', icon: 'fas fa-users' },
   { to: '/admin/reviews', label: '批阅', icon: 'fas fa-pen-nib' },
@@ -373,6 +374,9 @@ onBeforeUnmount(() => {
 }
 
 .admin-menu {
+  max-height: calc(100dvh - 96px);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
   position: absolute;
   right: 0;
   top: calc(100% + 10px);

@@ -24,9 +24,6 @@ async function api(page, path, { method = 'GET', body } = {}) {
 }
 
 async function login(page, username, password) {
-  // 首页从 cdnjs 加载 FontAwesome；CI 访问外网偶发慢/被限流会让 load 事件长时间不触发。
-  // E2E 只依赖文本与 role，不需要图标字体，因此拦截该请求，避免外部网络影响用例稳定性。
-  await page.route('https://cdnjs.cloudflare.com/**', route => route.abort())
   await page.goto('/#/', { waitUntil: 'domcontentloaded' })
   await page.getByPlaceholder('用户名').fill(username)
   await page.getByPlaceholder('密码').fill(password)

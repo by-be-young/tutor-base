@@ -5,46 +5,12 @@
     <template v-if="!authStore.isLoggedIn">
       <section class="hero">
         <div class="hero__copy">
-          <span class="eyebrow">NEST · 学巢 / RISO CAMPUS</span>
+          <span class="eyebrow">NEST · RISO CAMPUS</span>
           <h1 class="hero__title">
             把每一次努力<br />
             变成<span class="text-gradient">看得见的成长</span>
           </h1>
-          <p class="hero__sub">讲义、错题、训练、收藏 —— 一座属于你的学院式学习空间。</p>
-
-          <div class="hero__actions">
-            <button type="button" class="btn btn--primary btn--lg" @click="focusAuth('login')">
-              进入学习舱 <i class="fas fa-arrow-right" aria-hidden="true"></i>
-            </button>
-            <button type="button" class="btn btn--ghost btn--lg" @click="scrollToId('cards')">
-              <i class="fas fa-images" aria-hidden="true"></i> 看看收藏卡
-            </button>
-          </div>
-
-          <ul class="hero__chips">
-            <li class="chip"><span class="dot dot--vermilion"></span>KaTeX 公式</li>
-            <li class="chip"><span class="dot dot--cobalt"></span>手写批注</li>
-            <li class="chip"><span class="dot dot--lime"></span>错题训练</li>
-          </ul>
-
-          <div class="hero__stats">
-            <div class="hero__stat">
-              <strong>{{ publicStats.articles }}</strong>
-              <span>篇讲义</span>
-            </div>
-            <div class="hero__stat">
-              <strong>{{ publicStats.subjects }}</strong>
-              <span>门学科</span>
-            </div>
-            <div class="hero__stat">
-              <strong>{{ publicStats.cards ?? '—' }}</strong>
-              <span>张收藏卡</span>
-            </div>
-            <div class="hero__stat is-accent">
-              <strong>+100</strong>
-              <span>每日签到积分</span>
-            </div>
-          </div>
+          <p class="hero__sub">读讲义，练错题，收集每一天的进步。</p>
         </div>
 
         <div ref="visualRef" class="hero__visual" aria-hidden="true">
@@ -71,132 +37,95 @@
           <span class="sticker sticker--2"><i class="fas fa-fire" aria-hidden="true"></i> 连续签到</span>
           <span class="sticker sticker--3"><i class="fas fa-bolt" aria-hidden="true"></i> {{ catalogStore.drawCost }} 分一抽</span>
         </div>
-      </section>
 
-      <RevealOnScroll class="auth-section" direction="up">
-        <section id="auth" ref="authRef" class="auth">
-          <div class="auth__panel panel">
-            <aside class="auth__aside">
-              <div class="auth__brand">
-                <BrandMark :size="40" />
-                <div>
-                  <strong>NEST</strong>
-                  <span>学巢 · 学习资料仓库</span>
-                </div>
-              </div>
-              <h2 class="auth__headline">今天，<br />先从签到开始。</h2>
-              <p class="auth__desc">登录后解锁学科地图、错题批改与收藏卡池。</p>
-
-              <ul class="auth__perks">
-                <li>
-                  <span class="perk-dot perk-dot--cobalt"><i class="fas fa-map" aria-hidden="true"></i></span>
-                  <div><strong>学科地图</strong><span>按权限解锁讲义与练习</span></div>
-                </li>
-                <li>
-                  <span class="perk-dot perk-dot--vermilion"><i class="fas fa-book-medical" aria-hidden="true"></i></span>
-                  <div><strong>错题批改</strong><span>收题、归因、重练到掌握</span></div>
-                </li>
-                <li>
-                  <span class="perk-dot perk-dot--lime"><i class="fas fa-gift" aria-hidden="true"></i></span>
-                  <div><strong>签到与收藏</strong><span>积分抽卡收集限定卡组</span></div>
-                </li>
-              </ul>
-
-              <div class="auth__mini-cards" aria-hidden="true">
-                <img :src="asset('cards/puppy-c2.png')" alt="" />
-                <img :src="asset('cards/ocean-c4.png')" alt="" />
-                <img :src="asset('cards/cosmos-c0.png')" alt="" />
-              </div>
-            </aside>
-
-            <div class="auth__pane">
-              <div class="auth__tabs seg" role="tablist" aria-label="登录或注册">
-                <button type="button" role="tab" class="seg__btn" :class="{ 'is-active': mode === 'login' }"
-                  :aria-selected="mode === 'login'" @click="switchMode('login')">
-                  登录
-                </button>
-                <button type="button" role="tab" class="seg__btn" :class="{ 'is-active': mode === 'register' }"
-                  :aria-selected="mode === 'register'" @click="switchMode('register')">
-                  注册
-                </button>
-              </div>
-
-              <p class="auth__pane-title">{{ mode === 'login' ? '欢迎回来' : (teacherRegistration ? '申请教师账号' : '创建你的学习空间') }}</p>
-
-              <div v-if="teacherSubmitted" class="auth__pending" role="status">
-                <span class="auth__pending-icon"><i class="fas fa-hourglass-half" aria-hidden="true"></i></span>
-                <h3>申请已提交</h3>
-                <p>账号 <strong>{{ teacherSubmittedUsername }}</strong> 正在等待超级管理员审核。审核通过后，你会成为管理员，可直接用原密码登录管理台。</p>
-                <button type="button" class="btn btn--primary btn--block" @click="backToLogin">
-                  返回登录
-                </button>
-              </div>
-
-              <form v-else class="auth__form" novalidate @submit.prevent="mode === 'login' ? handleLogin() : handleRegister()">
-                <label v-if="mode === 'register'" class="auth__teacher">
-                  <input v-model="teacherRegistration" type="checkbox" />
-                  <span class="auth__teacher-copy">
-                    <strong>我是教师</strong>
-                    <small>勾选后提交管理员账号申请，需超级管理员审核；审核通过前不能登录。</small>
-                  </span>
-                </label>
-
-                <label class="field">
-                  <span class="field-label">用户名</span>
-                  <div class="input-wrap">
-                    <i class="fas fa-user" aria-hidden="true"></i>
-                    <input ref="usernameInput" v-model="username" class="input" type="text" autocomplete="username"
-                      placeholder="用户名" required />
-                  </div>
-                </label>
-
-                <label class="field">
-                  <span class="field-label">密码</span>
-                  <div class="input-wrap">
-                    <i class="fas fa-lock" aria-hidden="true"></i>
-                    <input v-model="password" class="input" :type="showPassword ? 'text' : 'password'"
-                      :autocomplete="mode === 'login' ? 'current-password' : 'new-password'" placeholder="密码"
-                      minlength="6" maxlength="128" required />
-                    <button type="button" class="input-wrap__action" :aria-label="showPassword ? '隐藏密码' : '显示密码'"
-                      @click="showPassword = !showPassword">
-                      <i :class="showPassword ? 'fas fa-eye-slash' : 'fas fa-eye'" aria-hidden="true"></i>
-                    </button>
-                  </div>
-                </label>
-
-                <label v-if="mode === 'register'" class="field">
-                  <span class="field-label">确认密码</span>
-                  <div class="input-wrap">
-                    <i class="fas fa-shield-halved" aria-hidden="true"></i>
-                    <input v-model="confirmPassword" class="input" type="password" autocomplete="new-password"
-                      placeholder="确认密码" minlength="6" maxlength="128" required />
-                  </div>
-                </label>
-
-                <transition name="fade">
-                  <p v-if="error" class="auth__error" role="alert">
-                    <i class="fas fa-circle-exclamation" aria-hidden="true"></i> {{ error }}
-                  </p>
-                </transition>
-
-                <button type="submit" class="btn btn--primary btn--lg btn--block auth__submit" :disabled="submitting">
-                  <span v-if="submitting" class="spinner" aria-hidden="true"></span>
-                  {{ submitting ? '请稍候…' : (mode === 'login' ? '登录' : (teacherRegistration ? '提交审核申请' : '注册')) }}
-                </button>
-
-                <p class="auth__hint">
-                  <template v-if="mode === 'login'">还没有账号？<button type="button" class="auth__link"
-                      @click="switchMode('register')">立即注册</button></template>
-                  <template v-else-if="teacherRegistration">教师账号需审核，通过后将自动成为管理员；已有账号？<button
-                      type="button" class="auth__link" @click="switchMode('login')">直接登录</button></template>
-                  <template v-else>密码长度 6～128 个字符；已有账号？<button type="button" class="auth__link"
-                      @click="switchMode('login')">直接登录</button></template>
-                </p>
-              </form>
+        <section id="auth" ref="authRef" class="auth panel">
+          <div class="auth__pane">
+            <div class="auth__tabs seg" role="tablist" aria-label="登录或注册">
+              <button type="button" role="tab" class="seg__btn" :class="{ 'is-active': mode === 'login' }"
+                :aria-selected="mode === 'login'" @click="switchMode('login')">
+                登录
+              </button>
+              <button type="button" role="tab" class="seg__btn" :class="{ 'is-active': mode === 'register' }"
+                :aria-selected="mode === 'register'" @click="switchMode('register')">
+                注册
+              </button>
             </div>
+
+            <p class="auth__pane-title">{{ mode === 'login' ? '欢迎回来' : (teacherRegistration ? '申请教师账号' : '创建你的学习空间') }}</p>
+
+            <div v-if="teacherSubmitted" class="auth__pending" role="status">
+              <span class="auth__pending-icon"><i class="fas fa-hourglass-half" aria-hidden="true"></i></span>
+              <h3>申请已提交</h3>
+              <p>账号 <strong>{{ teacherSubmittedUsername }}</strong> 正在等待超级管理员审核。审核通过后，你会成为管理员，可直接用原密码登录管理台。</p>
+              <button type="button" class="btn btn--primary btn--block" @click="backToLogin">
+                返回登录
+              </button>
+            </div>
+
+            <form v-else class="auth__form" novalidate @submit.prevent="mode === 'login' ? handleLogin() : handleRegister()">
+              <label v-if="mode === 'register'" class="auth__teacher">
+                <input v-model="teacherRegistration" type="checkbox" />
+                <span class="auth__teacher-copy">
+                  <strong>我是教师</strong>
+                  <small>提交申请后，审核通过即可登录管理台。</small>
+                </span>
+              </label>
+
+              <label class="field">
+                <span class="field-label">用户名</span>
+                <div class="input-wrap">
+                  <i class="fas fa-user" aria-hidden="true"></i>
+                  <input ref="usernameInput" v-model="username" class="input" type="text" autocomplete="username"
+                    placeholder="用户名" required />
+                </div>
+              </label>
+
+              <label class="field">
+                <span class="field-label">密码</span>
+                <div class="input-wrap">
+                  <i class="fas fa-lock" aria-hidden="true"></i>
+                  <input v-model="password" class="input" :type="showPassword ? 'text' : 'password'"
+                    :autocomplete="mode === 'login' ? 'current-password' : 'new-password'" placeholder="密码"
+                    minlength="6" maxlength="128" required />
+                  <button type="button" class="input-wrap__action" :aria-label="showPassword ? '隐藏密码' : '显示密码'"
+                    @click="showPassword = !showPassword">
+                    <i :class="showPassword ? 'fas fa-eye-slash' : 'fas fa-eye'" aria-hidden="true"></i>
+                  </button>
+                </div>
+              </label>
+
+              <label v-if="mode === 'register'" class="field">
+                <span class="field-label">确认密码</span>
+                <div class="input-wrap">
+                  <i class="fas fa-shield-halved" aria-hidden="true"></i>
+                  <input v-model="confirmPassword" class="input" type="password" autocomplete="new-password"
+                    placeholder="确认密码" minlength="6" maxlength="128" required />
+                </div>
+              </label>
+
+              <transition name="fade">
+                <p v-if="error" class="auth__error" role="alert">
+                  <i class="fas fa-circle-exclamation" aria-hidden="true"></i> {{ error }}
+                </p>
+              </transition>
+
+              <button type="submit" class="btn btn--primary btn--lg btn--block auth__submit" :disabled="submitting">
+                <span v-if="submitting" class="spinner" aria-hidden="true"></span>
+                {{ submitting ? '请稍候…' : (mode === 'login' ? '登录' : (teacherRegistration ? '提交审核申请' : '注册')) }}
+              </button>
+
+              <p class="auth__hint">
+                <template v-if="mode === 'login'">还没有账号？<button type="button" class="auth__link"
+                    @click="switchMode('register')">立即注册</button></template>
+                <template v-else-if="teacherRegistration">已有账号？<button
+                    type="button" class="auth__link" @click="switchMode('login')">直接登录</button></template>
+                <template v-else>密码长度 6～128 个字符；已有账号？<button type="button" class="auth__link"
+                    @click="switchMode('login')">直接登录</button></template>
+              </p>
+            </form>
           </div>
         </section>
-      </RevealOnScroll>
+      </section>
 
       <section class="features">
         <RevealOnScroll v-for="(feature, index) in features" :key="feature.title" :delay="index * 0.06">
@@ -241,7 +170,7 @@
         </div>
         <p v-else class="cards-section__empty">
           <i class="fas fa-images" aria-hidden="true"></i>
-          卡池目录加载中，登录后即可查看完整收藏卡池。
+          登录后查看完整卡池
         </p>
       </section>
     </template>
@@ -250,91 +179,84 @@
     <template v-else>
       <section class="dash-hero panel">
         <div class="dash-hero__main">
-          <span class="eyebrow">{{ todayLabel }} / {{ greeting }}</span>
-          <h1 class="dash-hero__title">{{ authStore.username }}，<span class="text-gradient">继续发光</span></h1>
-          <p class="dash-hero__sub">
-            <template v-if="todoList.length">还有 {{ totalPending }} 道题等你提交，从最近的一篇继续。</template>
-            <template v-else-if="unmasteredCount > 0">没有待提交的题目，去错题本收个尾。</template>
-            <template v-else>今天的进度很干净，签个到再出发。</template>
-          </p>
+          <div class="study-heading">
+            <span class="eyebrow">{{ todayLabel }}</span>
+            <span v-if="progressState === 'ready' && totalPending" class="chip chip--amber">{{ totalPending }} 题待提交</span>
+          </div>
+          <h1 class="dash-hero__title"><span class="text-gradient">今日学习单</span></h1>
 
-          <div class="dash-hero__actions">
-            <button type="button" class="btn btn--primary" @click="continueLearning">
-              <i class="fas fa-play" aria-hidden="true"></i> {{ todoList.length ? '继续学习' : (unmasteredCount > 0 ? '去错题本' : '去任务中心') }}
+          <div v-if="progressState === 'loading'" class="skeleton study-loading" role="status" aria-label="正在读取进度"></div>
+          <div v-else-if="progressState === 'error'" class="study-heading" role="alert">
+            进度加载失败
+            <button class="btn btn--warm" type="button" @click="loadDashboardData">重新加载</button>
+          </div>
+          <template v-else-if="todoList.length">
+            <ul id="study-list" class="todo-list">
+              <li v-for="item in visibleTodos" :key="item.articleId">
+                <router-link :to="`/blog/${item.articleId}`" class="todo-item">
+                  <span class="todo-item__index">{{ item.index }}</span>
+                  <span class="todo-item__main">
+                    <span class="todo-item__title">{{ item.title }}</span>
+                    <span class="todo-item__meta">{{ item.subject }} · 还差 {{ item.pending }} 题</span>
+                  </span>
+                  <span class="todo-item__go"><i class="fas fa-arrow-right" aria-hidden="true"></i></span>
+                </router-link>
+              </li>
+            </ul>
+            <button v-if="todoList.length > 2" type="button" class="more-todos" aria-controls="study-list"
+              :aria-expanded="expanded" @click="expanded = !expanded">
+              {{ expanded ? '收起' : `全部待办（${todoList.length} 篇）` }}
+              <i class="fas fa-chevron-down" aria-hidden="true"></i>
             </button>
-            <button type="button" class="btn btn--soft" :disabled="checkinStore.todayCheckedIn" @click="openCheckin">
-              <i :class="checkinStore.todayCheckedIn ? 'fas fa-check' : 'fas fa-calendar-check'" aria-hidden="true"></i>
-              {{ checkinStore.todayCheckedIn ? '今日已签到' : `签到 +${checkinStore.pointsPerCheckIn}` }}
-            </button>
-            <router-link to="/wrong-questions" class="btn btn--ghost">
+          </template>
+          <p v-else class="dash-hero__sub">{{ unmasteredCount ? '没有待提交的题了，复习一下错题吧。' : '没有待提交的题了。' }}</p>
+          <div v-if="unmasteredCount || (!todoList.length && progressState === 'ready')" class="dash-hero__actions">
+            <router-link v-if="!todoList.length && subjects.length && !unmasteredCount" class="btn btn--primary" to="/tasks">
+              去任务中心
+            </router-link>
+            <router-link to="/wrong-questions" class="btn" :class="unmasteredCount ? 'btn--warm' : 'btn--ghost'">
               <i class="fas fa-book-medical" aria-hidden="true"></i> 错题本
               <span v-if="unmasteredCount" class="badge">{{ unmasteredCount }}</span>
             </router-link>
-          </div>
-
-          <div class="dash-hero__chips">
-            <span class="chip chip--amber"><i class="fas fa-coins" aria-hidden="true"></i> {{ tasksStore.points }} 积分</span>
-            <span class="chip chip--lime"><i class="fas fa-fire" aria-hidden="true"></i> 连续 {{ streak }} 天</span>
-            <span class="chip chip--cyan"><i class="fas fa-gift" aria-hidden="true"></i> {{ totalOwnedCards }} 张卡</span>
+            <router-link v-if="unmasteredCount" to="/wrong-training" class="btn btn--soft">开始训练</router-link>
           </div>
         </div>
 
         <div class="level-card">
-          <div class="level-card__card">
-            <span class="level-card__label mono">LEVEL PROFILE · 成长等级</span>
-            <span class="level-card__name">{{ authStore.username }}</span>
+          <router-link to="/tasks" class="level-card__card">
+            <span class="level-card__label mono">LEVEL PROFILE · 成长等级 <i class="fas fa-arrow-right"></i></span>
             <div class="level-card__lvrow">
               <strong class="level-card__level">LV.{{ levelInfo.level }}</strong>
               <span class="level-card__title">{{ levelInfo.title }}</span>
             </div>
-            <strong class="level-card__points">{{ tasksStore.lifetimePoints }}<small>累计 pts</small></strong>
+            <strong class="level-card__points">{{ tasksStore.points }}<small>可用积分</small></strong>
             <div class="level-card__bar">
               <span :style="{ width: levelInfo.progress + '%' }"></span>
             </div>
             <div class="level-card__foot">
-              <span>距 LV.{{ levelInfo.nextLevel }}</span>
-              <span>还差 {{ levelInfo.toNext }} 积分</span>
+              <span>累计 {{ tasksStore.lifetimePoints }}</span>
+              <span>升级还差 {{ levelInfo.toNext }} 分</span>
             </div>
-          </div>
-          <router-link to="/tasks" class="level-card__link">
-            前往卡池 <i class="fas fa-arrow-right" aria-hidden="true"></i>
           </router-link>
+          <button type="button" class="btn btn--soft" :disabled="checkinStore.todayCheckedIn" @click="openCheckin">
+            <i class="fas fa-calendar-check" aria-hidden="true"></i>
+            {{ checkinStore.todayCheckedIn ? '今日已签到' : '每日签到' }} · 连续 {{ streak }} 天
+          </button>
         </div>
       </section>
-
-      <div class="stat-grid dash-stats">
-        <article class="stat-card">
-          <p class="stat-value"><CountUp :value="stats.subjects" /></p>
-          <p class="stat-label">门学科</p>
-          <p class="stat-sub">已解锁的学科舱位</p>
-        </article>
-        <article class="stat-card stat-card--cyan">
-          <p class="stat-value"><CountUp :value="stats.articles" /></p>
-          <p class="stat-label">篇讲义</p>
-          <p class="stat-sub">可访问的学习内容</p>
-        </article>
-        <article class="stat-card stat-card--amber">
-          <p class="stat-value"><CountUp :value="totalPending" /></p>
-          <p class="stat-label">题待提交</p>
-          <p class="stat-sub">别让它们过夜</p>
-        </article>
-        <article class="stat-card stat-card--coral">
-          <p class="stat-value"><CountUp :value="unmasteredCount" /></p>
-          <p class="stat-label">道错题未掌握</p>
-          <p class="stat-sub">去训练舱消灭它们</p>
-        </article>
-      </div>
 
       <section class="section">
         <div class="section-head">
           <div>
-            <span class="eyebrow">SUBJECTS / 学科舱位</span>
-            <h2 class="section-title">选择今天要进入的舱位</h2>
+            <span class="eyebrow">SUBJECTS</span>
+            <h2 class="section-title">我的学科</h2>
           </div>
-          <span class="section-note">{{ subjects.length }} 个学科 · {{ stats.articles }} 篇讲义</span>
+          <span class="section-note">{{ subjects.length }} 个学科 · {{ permittedArticles.length }} 篇讲义</span>
         </div>
 
-        <div v-if="subjects.length === 0" class="empty">
+        <div v-if="progressState === 'loading'" class="skeleton study-loading"></div>
+        <div v-else-if="subjects.length === 0 && progressState === 'error'">暂时无法获取学科</div>
+        <div v-else-if="subjects.length === 0" class="empty">
           <span class="empty__icon"><i class="fas fa-satellite" aria-hidden="true"></i></span>
           <p class="empty__title">暂时没有可访问的学科</p>
           <p class="empty__text">请联系管理员为你开通内容授权，授权后会立即出现在这里。</p>
@@ -352,48 +274,37 @@
                   aria-hidden="true"></i></span>
               <h3 class="subject-card__name">{{ subject.name }}</h3>
               <p class="subject-card__meta">{{ subject.count }} 篇文章</p>
-              <span class="subject-card__pending" :class="{ 'is-clear': pendingBySubject.get(subject.name) === 0 }">
+              <span v-if="progressState === 'ready'" class="subject-card__pending" :class="{ 'is-clear': pendingBySubject.get(subject.name) === 0 }">
                 <i :class="pendingBySubject.get(subject.name) ? 'fas fa-clock' : 'fas fa-circle-check'" aria-hidden="true"></i>
                 {{ pendingBySubject.get(subject.name) ? `${pendingBySubject.get(subject.name)} 题待提交` : '全部已提交' }}
               </span>
-              <span class="subject-card__go">进入舱位 <i class="fas fa-arrow-right" aria-hidden="true"></i></span>
+              <span class="subject-card__go">进入学科 <i class="fas fa-arrow-right" aria-hidden="true"></i></span>
             </div>
           </router-link>
         </div>
       </section>
 
       <div class="dash-cols">
-        <RevealOnScroll class="dash-col" direction="up">
-          <section class="panel panel--pad today-panel">
-            <div class="section-head">
-              <div>
-                <span class="eyebrow">TODAY / 今日待办</span>
-                <h2 class="section-title">接着上次的进度</h2>
-              </div>
-              <span class="section-note">{{ totalPending }} 题</span>
+        <section v-if="recentArticles.length" class="recent-section">
+          <div class="section-head">
+            <div>
+              <span class="eyebrow">RECENT / 最近更新</span>
+              <h2 class="section-title">新到的讲义</h2>
             </div>
-
-            <ul v-if="todoList.length" class="todo-list">
-              <li v-for="item in todoList" :key="item.articleId">
-                <router-link :to="`/blog/${item.articleId}`" class="todo-item">
-                  <span class="todo-item__index">{{ item.index }}</span>
-                  <span class="todo-item__main">
-                    <span class="todo-item__title">{{ item.title }}</span>
-                    <span class="todo-item__meta">{{ item.subject }} · {{ item.pending }} 题待提交</span>
-                  </span>
-                  <span class="todo-item__go"><i class="fas fa-arrow-right" aria-hidden="true"></i></span>
-                </router-link>
-              </li>
-            </ul>
-            <div v-else class="empty empty--inline">
-              <span class="empty__icon"><i class="fas fa-mug-hot" aria-hidden="true"></i></span>
-              <p class="empty__title">今天没有待提交的题</p>
-              <p class="empty__text">去错题本翻翻旧账，或者直接开始一次训练。</p>
-              <router-link to="/wrong-training" class="btn btn--soft btn--sm">开始训练</router-link>
-            </div>
-          </section>
-        </RevealOnScroll>
-
+            <span class="section-note">按发布时间排序</span>
+          </div>
+          <div class="recent-grid">
+            <router-link v-for="article in recentArticles" :key="article.id" :to="`/blog/${article.id}`"
+              class="recent-card panel">
+              <span class="recent-card__subject">{{ article.series }}</span>
+              <h3 class="recent-card__title">{{ article.title }}</h3>
+              <span class="recent-card__meta">
+                <i class="fas fa-calendar-day" aria-hidden="true"></i> {{ article.date }}
+                <i class="fas fa-arrow-right recent-card__arrow" aria-hidden="true"></i>
+              </span>
+            </router-link>
+          </div>
+        </section>
         <RevealOnScroll class="dash-col" direction="up" :delay="0.06">
           <section class="panel panel--pad quick-panel">
             <div class="section-head">
@@ -424,13 +335,13 @@
             <div class="quick-cards">
               <div class="quick-cards__head">
                 <span>我的收藏</span>
-                <router-link to="/tasks">全部 <i class="fas fa-arrow-right" aria-hidden="true"></i></router-link>
+                <router-link to="/tasks?tab=collection">全部 <i class="fas fa-arrow-right" aria-hidden="true"></i></router-link>
               </div>
               <div class="quick-cards__row">
                 <div v-for="(card, index) in ownedCards" :key="index" class="mini-card" :class="{ 'is-rare': card.rare }">
                   <img :src="card.img" :alt="card.name" loading="lazy" />
                 </div>
-                <router-link v-if="!ownedCards.length" to="/tasks" class="mini-card mini-card--empty">
+                <router-link v-if="!ownedCards.length" to="/tasks?tab=collection" class="mini-card mini-card--empty">
                   <i class="fas fa-lock" aria-hidden="true"></i>
                   <span>未解锁</span>
                 </router-link>
@@ -439,27 +350,6 @@
           </section>
         </RevealOnScroll>
       </div>
-
-      <section class="recent-section">
-        <div class="section-head">
-          <div>
-            <span class="eyebrow">RECENT / 最近更新</span>
-            <h2 class="section-title">新到的讲义</h2>
-          </div>
-          <span class="section-note">按发布时间排序</span>
-        </div>
-        <div class="recent-grid">
-          <router-link v-for="article in recentArticles" :key="article.id" :to="`/blog/${article.id}`"
-            class="recent-card panel">
-            <span class="recent-card__subject">{{ article.series }}</span>
-            <h3 class="recent-card__title">{{ article.title }}</h3>
-            <span class="recent-card__meta">
-              <i class="fas fa-calendar-day" aria-hidden="true"></i> {{ article.date }}
-              <i class="fas fa-arrow-right recent-card__arrow" aria-hidden="true"></i>
-            </span>
-          </router-link>
-        </div>
-      </section>
     </template>
   </div>
 </template>
@@ -477,8 +367,6 @@ import { useUiStore } from '@/stores/uiStore'
 import { learningGateway } from '@/gateways/learningGateway'
 import { buildProgressMap, hasQuestions, pendingQuestionCount } from '@/utils/submissionStatus'
 import { levelFromPoints } from '@/utils/level'
-import BrandMark from '@/components/common/BrandMark.vue'
-import CountUp from '@/components/ui/CountUp.vue'
 import RevealOnScroll from '@/components/ui/RevealOnScroll.vue'
 
 const router = useRouter()
@@ -509,18 +397,13 @@ const visualRef = ref(null)
 
 const progress = ref([])
 
-const publicStats = computed(() => {
-  const subjects = new Set(blogStore.blogData.map(item => item.series).filter(Boolean))
-  return {
-    articles: blogStore.blogData.length || 35,
-    subjects: subjects.size || 3,
-    cards: Number(catalogStore.totalCards) || null
-  }
-})
+const progressState = ref('loading')
+const expanded = ref(false)
+const visibleTodos = computed(() => expanded.value ? todoList.value : todoList.value.slice(0, 2))
 
 const permittedArticles = computed(() => {
-  const permissionIds = authStore.getPermissionIds().map(Number).filter(Number.isFinite)
-  return blogStore.blogData.filter(item => permissionIds.includes(Number(item.id)))
+  const permissionIds = new Set(authStore.getPermissionIds().map(Number))
+  return blogStore.blogData.filter(item => permissionIds.has(Number(item.id)))
 })
 
 const subjects = computed(() => {
@@ -536,11 +419,6 @@ const subjects = computed(() => {
     .map(([name, articles]) => ({ name, count: articles.length }))
     .sort((left, right) => left.name.localeCompare(right.name))
 })
-
-const stats = computed(() => ({
-  subjects: subjects.value.length,
-  articles: subjects.value.reduce((total, subject) => total + subject.count, 0)
-}))
 
 const unmasteredCount = computed(() => wrongQuestionsStore.questions.filter(question => !question.mastered).length)
 
@@ -559,49 +437,30 @@ const pendingByArticle = computed(() => {
 })
 
 const pendingBySubject = computed(() => {
-  const map = new Map()
-  for (const [articleId, pending] of pendingByArticle.value) {
-    const article = blogStore.blogData.find(item => Number(item.id) === articleId)
-    if (!article) continue
-    map.set(article.series, (map.get(article.series) || 0) + pending)
+  const counts = new Map()
+  for (const article of permittedArticles.value) {
+    const pending = pendingByArticle.value.get(Number(article.id)) || 0
+    counts.set(article.series, (counts.get(article.series) || 0) + pending)
   }
-  for (const subject of subjects.value) {
-    if (!map.has(subject.name)) map.set(subject.name, 0)
-  }
-  return map
+  return counts
 })
 
 const totalPending = computed(() => Array.from(pendingByArticle.value.values()).reduce((a, b) => a + b, 0))
 
-const todoList = computed(() => {
-  const items = []
-  for (const subject of subjects.value) {
-    const articles = blogStore.blogData.filter(item =>
-      item.series === subject.name && pendingByArticle.value.has(Number(item.id)))
-    for (const article of articles) {
-      items.push({
-        articleId: article.id,
-        title: article.title,
-        subject: article.series,
-        pending: pendingByArticle.value.get(Number(article.id)),
-        date: article.date
-      })
-    }
-  }
-  return items
-    .sort((left, right) => String(right.date).localeCompare(String(left.date)))
-    .slice(0, 4)
-    .map((item, index) => ({ ...item, index: String(index + 1).padStart(2, '0') }))
-})
+const latestFirst = computed(() => [...permittedArticles.value]
+  .sort((left, right) => String(right.date).localeCompare(String(left.date))))
 
-const recentArticles = computed(() => {
-  const permissionIds = authStore.getPermissionIds().map(Number).filter(Number.isFinite)
-  return blogStore.blogData
-    .filter(item => permissionIds.includes(Number(item.id)))
-    .slice()
-    .sort((left, right) => String(right.date).localeCompare(String(left.date)))
-    .slice(0, 3)
-})
+const todoList = computed(() => latestFirst.value
+  .filter(article => pendingByArticle.value.has(Number(article.id)))
+  .map((article, index) => ({
+    articleId: article.id,
+    title: article.title,
+    subject: article.series,
+    pending: pendingByArticle.value.get(Number(article.id)),
+    index: String(index + 1).padStart(2, '0')
+  })))
+
+const recentArticles = computed(() => latestFirst.value.slice(0, 3))
 
 /** 连续签到天数由后端跨月统计，前端不再只靠当月日期推算 */
 const streak = computed(() => checkinStore.streak)
@@ -613,14 +472,6 @@ const totalOwnedCards = computed(() =>
 const todayLabel = computed(() => new Intl.DateTimeFormat('zh-CN', {
   month: 'long', day: 'numeric', weekday: 'long'
 }).format(new Date()))
-
-const greeting = computed(() => {
-  const hour = new Date().getHours()
-  if (hour < 6) return '深夜好'
-  if (hour < 12) return '早上好'
-  if (hour < 18) return '下午好'
-  return '晚上好'
-})
 
 const galleryCards = computed(() => {
   const cards = []
@@ -673,36 +524,24 @@ function asset(path) {
   return `${base}${path.replace(/^\//, '')}`
 }
 
-async function loadPublicData() {
-  try {
-    if (!blogStore.blogData.length) await blogStore.loadArticleData()
-  } catch {
-    /* 保持默认统计 */
-  }
-  // 卡池目录需要登录会话；未登录时静默失败，页面显示占位信息
-  await catalogStore.load()
-}
-
+let dashboardRequest = 0
 async function loadDashboardData() {
-  await loadPublicData()
-  try {
-    await wrongQuestionsStore.fetchQuestions(wrongQuestionsStore.getStudentId(authStore.currentUser))
-  } catch { /* 忽略，入口徽章为 0 */ }
-  try {
-    await tasksStore.load(authStore.currentUser)
-  } catch { /* 忽略 */ }
-  try {
-    await checkinStore.loadMonth()
-  } catch { /* 忽略 */ }
-  await loadProgress()
-}
-
-async function loadProgress() {
-  try {
-    progress.value = await learningGateway.getLearnerProgress()
-  } catch {
-    progress.value = []
-  }
+  const request = ++dashboardRequest
+  progressState.value = 'loading'
+  // 成长与收藏独立刷新，慢请求不阻塞打开讲义。
+  void Promise.allSettled([
+    wrongQuestionsStore.fetchQuestions(wrongQuestionsStore.getStudentId(authStore.currentUser)),
+    catalogStore.load(),
+    checkinStore.loading ? undefined : checkinStore.loadMonth()
+  ])
+  const [catalog, study] = await Promise.allSettled([
+    blogStore.loadArticleData(),
+    learningGateway.getLearnerProgress()
+  ])
+  if (request !== dashboardRequest) return
+  progress.value = study.status === 'fulfilled' ? study.value : []
+  progressState.value = catalog.status === 'rejected' || blogStore.error === '加载失败' || study.status === 'rejected'
+    ? 'error' : 'ready'
 }
 
 async function handleLogin() {
@@ -727,7 +566,6 @@ async function handleLogin() {
       await router.push('/admin')
       return
     }
-    await loadDashboardData()
     const redirect = router.currentRoute.value.query.redirect
     if (typeof redirect === 'string' && redirect.startsWith('/')) {
       await router.push(redirect)
@@ -774,7 +612,6 @@ async function handleRegister() {
       await router.push('/admin')
       return
     }
-    await loadDashboardData()
     const redirect = router.currentRoute.value.query.redirect
     if (typeof redirect === 'string' && redirect.startsWith('/')) {
       await router.push(redirect)
@@ -794,7 +631,7 @@ async function handleRegister() {
 function authErrorMessage(err, fallback) {
   const message = err?.message || ''
   if (err?.name === 'TypeError' || /failed to fetch|networkerror|load failed|fetch failed/i.test(message)) {
-    return '无法连接后端服务：请先启动 backend（默认 http://127.0.0.1:8080），或检查 VITE_API_BASE_URL / Vite 代理配置'
+    return '暂时无法连接服务，请检查网络后重试。'
   }
   return message || fallback
 }
@@ -809,6 +646,7 @@ function switchMode(next) {
   error.value = ''
   teacherSubmitted.value = false
   teacherRegistration.value = false
+  showPassword.value = false
   if (next === 'register') confirmPassword.value = ''
 }
 
@@ -818,33 +656,16 @@ function backToLogin() {
 }
 
 function focusAuth(nextMode = 'login') {
-  mode.value = nextMode
-  error.value = ''
+  switchMode(nextMode)
   nextTick(() => {
-    authRef.value?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    authRef.value?.scrollIntoView({ block: 'nearest' })
     usernameInput.value?.focus({ preventScroll: true })
   })
-}
-
-function scrollToId(id) {
-  document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
 
 function openCheckin() {
   if (checkinStore.todayCheckedIn) return
   checkinStore.openModal()
-}
-
-function continueLearning() {
-  if (todoList.value.length) {
-    router.push(`/blog/${todoList.value[0].articleId}`)
-    return
-  }
-  if (unmasteredCount.value > 0) {
-    router.push('/wrong-questions')
-    return
-  }
-  router.push('/tasks')
 }
 
 function onVisualMove(event) {
@@ -864,25 +685,26 @@ function resetVisual() {
   el.style.setProperty('--py', '0')
 }
 
-watch(() => authStore.isLoggedIn, async (loggedIn) => {
-  if (loggedIn) {
-    // 管理员会立即被路由守卫带到管理台，不需要加载学员仪表盘数据。
-    if (!authStore.isAdministrator) await loadDashboardData()
+watch(() => authStore.currentUser?.accountId, id => {
+  expanded.value = false
+  if (id && !authStore.isAdministrator) {
+    loadDashboardData()
   } else {
+    dashboardRequest++
     mode.value = 'login'
     progress.value = []
   }
-})
+}, { immediate: true })
 
 watch(() => uiStore.authIntentNonce, () => {
   const intent = uiStore.consumeAuthIntent()
   if (intent && !authStore.isLoggedIn) focusAuth(intent)
 })
 
-onMounted(async () => {
-  await loadPublicData()
-  if (authStore.isLoggedIn) await loadDashboardData()
-  if (visualRef.value && window.matchMedia('(pointer: fine)').matches) {
+onMounted(() => {
+  const intent = uiStore.consumeAuthIntent()
+  if (intent && !authStore.isLoggedIn) focusAuth(intent)
+  if (visualRef.value && window.matchMedia('(pointer: fine) and (prefers-reduced-motion: no-preference)').matches) {
     visualRef.value.addEventListener('mousemove', onVisualMove)
     visualRef.value.addEventListener('mouseleave', resetVisual)
   }
@@ -902,25 +724,14 @@ defineExpose({
   padding: 30px 28px 96px;
 }
 
-.dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  border: 1.5px solid var(--ink);
-  flex-shrink: 0;
-}
-
-.dot--vermilion { background: var(--vermilion); }
-.dot--cobalt { background: var(--cobalt); }
-.dot--lime { background: var(--lime); }
-
 /* ============================ Hero ============================ */
 .hero {
   display: grid;
-  grid-template-columns: minmax(0, 1.02fr) minmax(0, 0.98fr);
-  gap: 44px;
+  grid-template-columns: minmax(0, 1fr) minmax(350px, 0.8fr);
+  grid-template-rows: auto 1fr;
   align-items: center;
-  padding: 40px 0 30px;
+  gap: 12px clamp(28px, 6vw, 90px);
+  padding: 28px 3% 16px;
 }
 
 .hero__copy {
@@ -929,7 +740,7 @@ defineExpose({
 
 .hero__title {
   margin: 18px 0 0;
-  font-size: clamp(2.5rem, 5vw, 4.1rem);
+  font-size: clamp(2rem, 4.75vw, 3.95rem);
   line-height: 1.1;
   letter-spacing: -0.035em;
   font-weight: 800;
@@ -947,65 +758,9 @@ defineExpose({
   color: var(--text-2);
 }
 
-.hero__actions {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-  margin-top: 28px;
-}
-
-.hero__chips {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin-top: 20px;
-}
-
-.hero__stats {
-  display: flex;
-  flex-wrap: wrap;
-  margin-top: 32px;
-  border-top: 2px solid var(--ink);
-  padding-top: 18px;
-}
-
-.hero__stat {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding-right: 26px;
-  margin-right: 26px;
-  border-right: 1.5px solid var(--line-strong);
-}
-
-.hero__stat:last-child {
-  border-right: 0;
-  margin-right: 0;
-  padding-right: 0;
-}
-
-.hero__stat strong {
-  font-family: var(--font-display);
-  font-size: 1.6rem;
-  font-weight: 800;
-  letter-spacing: -0.03em;
-  color: var(--ink);
-}
-
-.hero__stat span {
-  font-size: 0.72rem;
-  color: var(--text-3);
-  font-weight: 600;
-}
-
-.hero__stat.is-accent strong {
-  color: var(--vermilion);
-}
-
 .hero__visual {
   position: relative;
-  min-height: 480px;
+  min-height: 304px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1018,8 +773,8 @@ defineExpose({
 }
 
 .hero__shape--circle {
-  width: 330px;
-  height: 330px;
+  width: 246px;
+  height: 246px;
   border-radius: 50%;
   background: var(--butter);
   top: 8%;
@@ -1049,8 +804,8 @@ defineExpose({
 
 .collage {
   position: relative;
-  width: min(430px, 94%);
-  height: 430px;
+  width: min(300px, 76%);
+  aspect-ratio: 1;
   transform: perspective(1000px) rotateY(calc(var(--px, 0) * 10deg)) rotateX(calc(var(--py, 0) * -8deg));
   transition: transform 0.18s ease-out;
   transform-style: preserve-3d;
@@ -1151,13 +906,13 @@ defineExpose({
 
 .sticker--1 {
   top: 2%;
-  right: -2%;
+  right: 1%;
   --float-rotate: 4deg;
   transform: rotate(4deg);
 }
 
 .sticker--2 {
-  left: -4%;
+  left: 0;
   top: 44%;
   --float-rotate: -5deg;
   transform: rotate(-5deg);
@@ -1181,159 +936,46 @@ defineExpose({
 }
 
 /* ============================ Auth ============================ */
-.auth-section {
-  margin-top: 44px;
-  scroll-margin-top: 96px;
-}
-
 .auth {
-  scroll-margin-top: 96px;
-}
-
-.auth__panel {
-  display: grid;
-  grid-template-columns: minmax(0, 0.88fr) minmax(0, 1.12fr);
-  overflow: hidden;
-}
-
-.auth__aside {
+  grid-column: 2;
+  grid-row: 1 / 3;
   position: relative;
-  padding: 34px 32px;
-  background: var(--butter);
-  border-right: 2px solid var(--ink);
-  display: flex;
-  flex-direction: column;
+  scroll-margin: 84px 0;
+  box-shadow: var(--shadow-float);
+  animation: fade-up var(--dur-slow) var(--ease-out);
 }
 
-.auth__brand {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.auth__brand div {
-  display: flex;
-  flex-direction: column;
-  line-height: 1.3;
-}
-
-.auth__brand strong {
-  font-family: var(--font-display);
-  letter-spacing: 0.14em;
-  font-size: 0.92rem;
-  color: var(--ink);
-}
-
-.auth__brand span {
-  font-size: 0.72rem;
-  color: var(--text-2);
-}
-
-.auth__headline {
-  margin-top: 30px;
-  font-size: clamp(1.7rem, 2.7vw, 2.3rem);
-  line-height: 1.14;
-  letter-spacing: -0.03em;
-  color: var(--ink);
-}
-
-.auth__desc {
-  margin-top: 10px;
-  max-width: 30ch;
-  font-size: 0.86rem;
-  color: var(--text-2);
-}
-
-.auth__perks {
-  display: flex;
-  flex-direction: column;
-  gap: 13px;
-  margin-top: 24px;
-}
-
-.auth__perks li {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-}
-
-.perk-dot {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 9px;
-  border: 1.5px solid var(--ink);
-  background: var(--paper-1);
-  font-size: 0.84rem;
-  color: var(--ink);
-  flex-shrink: 0;
-  box-shadow: 2px 2px 0 var(--ink);
-}
-
-.perk-dot--cobalt { background: var(--cobalt); color: #fff; }
-.perk-dot--vermilion { background: var(--vermilion); color: #fff; }
-.perk-dot--lime { background: var(--lime); color: var(--ink); }
-
-.auth__perks div {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-
-.auth__perks strong {
-  font-size: 0.86rem;
-  color: var(--ink);
-}
-
-.auth__perks span {
-  font-size: 0.74rem;
-  color: var(--text-2);
-}
-
-.auth__mini-cards {
-  display: flex;
-  gap: 9px;
-  margin-top: auto;
-  padding-top: 26px;
-}
-
-.auth__mini-cards img {
-  width: 54px;
-  height: 70px;
-  object-fit: cover;
-  border-radius: 3px;
-  border: 1.5px solid var(--ink);
-  background: var(--paper-1);
-  padding: 3px;
-  box-shadow: 2px 2px 0 var(--ink);
+.auth::before {
+  content: "";
+  position: absolute;
+  top: -12px;
+  left: 36%;
+  width: 28%;
+  height: 24px;
   transform: rotate(-4deg);
-  transition: transform var(--dur) var(--ease-spring);
-}
-
-.auth__mini-cards img:nth-child(2) {
-  transform: rotate(3deg) translateY(-6px);
-}
-
-.auth__mini-cards img:nth-child(3) {
-  transform: rotate(-1deg);
-}
-
-.auth__mini-cards img:hover {
-  transform: translateY(-6px) rotate(0);
+  background: var(--butter);
+  border: 1.5px solid var(--ink);
 }
 
 .auth__pane {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  padding: 34px 38px;
-  background: var(--paper-1);
+  padding: clamp(22px, 3vw, 38px);
+}
+
+.auth__tabs .seg__btn {
+  flex: 1;
+  justify-content: center;
+  min-height: 40px;
+}
+
+.auth__pane .input {
+  font-size: 1rem;
 }
 
 .auth__tabs {
-  align-self: flex-start;
+  background: var(--paper-0);
 }
 
 .auth__pane-title {
@@ -1674,15 +1316,13 @@ defineExpose({
 .dash-hero {
   display: grid;
   grid-template-columns: minmax(0, 1.4fr) minmax(260px, 0.6fr);
-  gap: 30px;
-  align-items: center;
-  padding: 32px 34px;
+  gap: clamp(24px, 5vw, 80px);
+  padding: clamp(20px, 3vw, 36px);
   margin-top: 6px;
   overflow: hidden;
 }
 
 .dash-hero__title {
-  margin-top: 14px;
   font-size: clamp(1.9rem, 3.4vw, 2.7rem);
   letter-spacing: -0.03em;
 }
@@ -1702,28 +1342,44 @@ defineExpose({
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
-  margin-top: 22px;
 }
 
-.dash-hero__chips {
+.study-heading {
   display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 20px;
 }
+
+.study-loading { height: 94px; }
+.dash-hero__main { min-width: 0; }
+.dash-hero__title { margin: 10px 0 18px; }
+.dash-hero__actions { margin-top: 10px; }
+.more-todos {
+  min-height: 40px;
+  color: var(--cobalt);
+  font-weight: 700;
+  font-size: .85rem;
+}
+
+.more-todos i { transition: transform var(--dur); }
+.more-todos[aria-expanded="true"] i { transform: rotate(180deg); }
 
 .level-card {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 12px;
+  gap: 18px;
 }
 
 .level-card__card {
   position: relative;
   width: 100%;
-  max-width: 260px;
+  max-width: 320px;
   padding: 20px;
+  overflow-wrap: anywhere;
+  transition: transform var(--dur) var(--ease-spring);
   border-radius: 14px;
   border: 2px solid var(--ink);
   background: var(--vermilion);
@@ -1738,14 +1394,8 @@ defineExpose({
   color: rgba(255, 253, 246, 0.75);
 }
 
-.level-card__name {
-  display: block;
-  margin-top: 12px;
-  font-family: var(--font-display);
-  font-size: 1.05rem;
-  font-weight: 800;
-  color: var(--paper-1);
-}
+.level-card__card:hover { transform: rotate(0); }
+.level-card__label i { float: right; }
 
 .level-card__lvrow {
   display: flex;
@@ -1774,7 +1424,7 @@ defineExpose({
   display: block;
   margin-top: 10px;
   font-family: var(--font-display);
-  font-size: 2.6rem;
+  font-size: clamp(1.65rem, 3vw, 2.2rem);
   font-weight: 800;
   line-height: 1;
   letter-spacing: -0.05em;
@@ -1803,6 +1453,8 @@ defineExpose({
   display: block;
   height: 100%;
   background: var(--lime);
+  transform-origin: left;
+  animation: fill-level .75s var(--ease-out);
   transition: width var(--dur-slow) var(--ease-out);
 }
 
@@ -1816,21 +1468,8 @@ defineExpose({
   color: rgba(255, 253, 246, 0.8);
 }
 
-.level-card__link {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 0.76rem;
-  font-weight: 700;
-  color: var(--ink);
-  text-decoration: underline;
-  text-decoration-thickness: 2px;
-  text-underline-offset: 4px;
-  text-decoration-color: var(--vermilion);
-}
-
-.dash-stats {
-  margin-top: 18px;
+@keyframes fill-level {
+  from { transform: scaleX(0); }
 }
 
 /* ============================ Subjects ============================ */
@@ -1972,8 +1611,20 @@ defineExpose({
   gap: 14px;
   padding: 12px 12px;
   border-radius: 10px;
-  border: 1.5px solid transparent;
+  border: 1.5px solid var(--line);
   transition: background var(--dur-fast), border-color var(--dur-fast), transform var(--dur-fast);
+}
+
+.todo-list li { animation: fade-up var(--dur) var(--ease-out); }
+.todo-list li:first-child .todo-item {
+  background: var(--butter);
+  border-color: var(--ink);
+  box-shadow: 3px 3px 0 var(--ink);
+}
+
+.todo-list li:first-child .todo-item__go {
+  background: var(--ink);
+  color: var(--paper-1);
 }
 
 .todo-item:hover {
@@ -2006,17 +1657,13 @@ defineExpose({
 }
 
 .todo-item__title {
-  font-size: 0.88rem;
-  font-weight: 700;
-  color: var(--text-1);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-weight: 800;
+  overflow-wrap: anywhere;
 }
 
 .todo-item__meta {
-  font-size: 0.72rem;
-  color: var(--text-3);
+  font-size: .78rem;
+  color: var(--text-2);
 }
 
 .todo-item__go {
@@ -2035,12 +1682,6 @@ defineExpose({
 
 .todo-item:hover .todo-item__go {
   transform: translateX(2px);
-}
-
-.empty--inline {
-  padding: 30px 18px;
-  border: 0;
-  background: transparent;
 }
 
 .quick-grid {
@@ -2167,15 +1808,14 @@ defineExpose({
 }
 
 /* ============================ Recent ============================ */
-.recent-section {
-  margin-top: 46px;
-}
-
 .recent-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
 }
+
+.recent-section, .subject-card, .auth { overflow-wrap: anywhere; }
+.dash-cols > :only-child { grid-column: 1 / -1; }
 
 .recent-card {
   padding: 0;
@@ -2233,114 +1873,68 @@ defineExpose({
 
 /* ============================ Responsive ============================ */
 @media (max-width: 1100px) {
-  .hero {
-    grid-template-columns: minmax(0, 1fr);
-    min-height: 0;
-    padding-top: 26px;
-  }
-
-  .hero__visual {
-    order: -1;
-    min-height: 380px;
-  }
-
-  .collage {
-    height: 350px;
-  }
-
   .features {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .dash-hero {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .level-card {
-    align-items: flex-start;
-  }
-
-  .level-card__card {
-    max-width: 300px;
-  }
-
-  .dash-cols {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .recent-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
+  .dash-cols { grid-template-columns: minmax(0, 1fr); }
 }
 
-@media (max-width: 860px) {
-  .auth__panel {
+@media (max-width: 840px) {
+  .home { padding: 14px 16px 110px; }
+  .hero {
+    position: relative;
     grid-template-columns: minmax(0, 1fr);
+    padding: 12px 0 0;
+    gap: 28px;
+    max-width: 520px;
+    margin: auto;
   }
 
-  .auth__aside {
-    border-right: 0;
-    border-bottom: 2px solid var(--ink);
-    padding: 24px 22px;
-  }
-
-  .auth__perks,
-  .auth__mini-cards {
-    display: none;
-  }
-
-  .auth__headline {
-    margin-top: 16px;
-  }
-
-  .auth__pane {
-    padding: 24px 22px 28px;
-  }
-}
-
-@media (max-width: 768px) {
-  .home {
-    padding: 14px 16px 110px;
-  }
-
-  .hero__title {
-    font-size: clamp(2.05rem, 9vw, 2.7rem);
-  }
-
-  .hero__sub {
-    font-size: 0.92rem;
-  }
-
+  .auth { grid-area: auto; }
+  .auth__pane { padding: 22px 18px 18px; }
+  .auth__pane-title { margin-top: 14px; }
+  .hero__title { font-size: clamp(1.38rem, 6.2vw, 2.25rem); margin-top: 12px; line-height: 1.22; }
+  .hero__sub { display: none; }
+  .hero__copy .eyebrow { letter-spacing: .12em; }
   .hero__visual {
-    min-height: 320px;
+    position: absolute;
+    right: 0;
+    top: 8px;
+    width: 28%;
+    min-height: 0;
+    aspect-ratio: 1;
   }
 
-  .collage {
-    height: 300px;
+  .collage { width: 75%; }
+  .polaroid { padding: 3px 3px 7px; box-shadow: 2px 2px 0 var(--ink); }
+  .polaroid figcaption, .sticker, .hero__shape--strip, .hero__shape--grid, .tape--b { display: none; }
+  .tape--a { width: 48%; height: 12%; }
+  .hero__shape--circle { width: 100%; height: 100%; }
+  .features { grid-template-columns: minmax(0, 1fr); }
+  .dash-hero { grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 16px; }
+  .level-card { width: 100%; }
+  .level-card__card {
+    display: grid;
+    grid-template-columns: auto auto;
+    align-items: baseline;
+    column-gap: 8px;
+    transform: none;
+    max-width: none;
+    padding: 14px;
   }
+  .level-card__label { display: none; }
+  .level-card__lvrow { margin-top: 0; }
+  .level-card__bar, .level-card__foot { grid-column: 1 / -1; }
+  .level-card__level { font-size: 1.4rem; }
+  .level-card__points { justify-self: end; margin-top: 4px; font-size: 1.1rem; }
+  .level-card__bar { margin-top: 8px; }
+  .level-card__foot { margin-top: 4px; font-size: .72rem; }
 
-  .hero__shape--circle {
-    width: 230px;
-    height: 230px;
-  }
-
-  .sticker {
-    font-size: 0.68rem;
-    padding: 6px 10px;
-  }
-
-  .hero__stat {
-    padding-right: 14px;
-    margin-right: 14px;
-  }
-
-  .hero__stat strong {
-    font-size: 1.2rem;
-  }
-
-  .features {
-    grid-template-columns: minmax(0, 1fr);
-  }
+  .todo-item { gap: 8px; padding: 10px; }
+  .study-heading .eyebrow { letter-spacing: .06em; }
+  .dash-hero__actions { gap: 6px; }
+  .dash-hero__actions .btn { padding-inline: 12px; }
 
   .cards-section {
     margin-top: 40px;
@@ -2353,10 +1947,6 @@ defineExpose({
 
   .gallery-card {
     width: 138px;
-  }
-
-  .dash-hero {
-    padding: 22px 18px;
   }
 
   .dash-hero__title {
@@ -2379,5 +1969,10 @@ defineExpose({
     overflow: hidden;
     line-height: 1.4;
   }
+}
+@media (max-width: 768px) {
+  .level-card .btn { display: none; }
+  .level-card__lvrow { flex-wrap: wrap; }
+  .level-card__points small { letter-spacing: 0; }
 }
 </style>

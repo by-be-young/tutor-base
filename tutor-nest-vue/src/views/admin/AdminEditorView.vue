@@ -230,11 +230,12 @@ const imageNameValid = computed(() => IMAGE_NAME_PATTERN.test(String(imageName.v
 const outline = computed(() => splitSections(markdown.value))
 
 function splitSections(source) {
+  // 用转义的左尖括号避免 Vite 扫描 SFC 时把正则内容识别成跨行 HTML 注释。
   const sections = []
   let current = null
   let pendingLayout = null
   for (const line of (source || '').split('\n')) {
-    const directive = line.match(/<!--\s*@layout:\s*([A-Za-z0-9_-]+)\s*-->/)
+    const directive = line.match(/\x3c!--\s*@layout:\s*([A-Za-z0-9_-]+)\s*-->/)
     if (directive) {
       pendingLayout = directive[1]
       continue
@@ -258,7 +259,7 @@ function moveSection(index, delta) {
   let buffer = []
   let layoutLine = null
   for (const line of lines) {
-    if (/<!--\s*@layout:/.test(line)) {
+    if (/\x3c!--\s*@layout:/.test(line)) {
       layoutLine = line
       continue
     }
@@ -312,7 +313,7 @@ async function loadArticle(id) {
     articleId.value = Number(content?.articleId) || id
     markdown.value = String(content?.markdown || '')
     dirty.value = false
-    const directive = markdown.value.match(/<!--\s*@layout:\s*([A-Za-z0-9_-]+)\s*-->/)
+    const directive = markdown.value.match(/\x3c!--\s*@layout:\s*([A-Za-z0-9_-]+)\s*-->/)
     if (directive && layouts.value.some(layout => layout.layoutId === directive[1])) {
       layoutId.value = directive[1]
     }
@@ -628,6 +629,7 @@ watch(() => route.query.articleId, () => {
 }
 
 .editor__head-main {
+  max-width: 100%;
   display: flex;
   align-items: center;
   gap: 14px;
@@ -670,6 +672,7 @@ watch(() => route.query.articleId, () => {
 }
 
 .editor__title {
+  overflow-wrap: anywhere;
   margin: 0;
   font-size: 1.45rem;
   line-height: 1.25;
@@ -687,6 +690,8 @@ watch(() => route.query.articleId, () => {
 
 .editor__head-actions {
   flex: none;
+  flex-wrap: wrap;
+  max-width: 100%;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1152,6 +1157,7 @@ watch(() => route.query.articleId, () => {
     gap: 14px;
   }
 
+  .editor__head-actions .btn { padding-inline: 10px; }
   .editor__head-actions {
     width: 100%;
     justify-content: flex-end;

@@ -27,8 +27,8 @@
                 <div class="wq-head">
                     <h1 class="page-title">错题<span class="text-gradient">作战室</span></h1>
                 </div>
-                <div class="wq-head__actions">
-                    <button type="button" class="btn wq-only-toggle"
+                <div v-if="stats.total" class="wq-head__actions">
+                    <button type="button" class="btn wq-only-toggle" :aria-pressed="statusFilter === 'unmastered'"
                         :class="{ 'is-on': statusFilter === 'unmastered' }" @click="toggleOnlyUnmastered">
                         <i class="fas fa-crosshairs"></i> 只看未掌握
                     </button>
@@ -39,7 +39,7 @@
             </header>
 
             <!-- ============ 作战概览 ============ -->
-            <section class="wq-hero panel panel--glow" aria-label="错题概览">
+            <section v-if="stats.total" class="wq-hero panel panel--glow" aria-label="错题概览">
                 <span class="wq-hero__tape" aria-hidden="true"></span>
 
                 <div class="stat-grid wq-hero__stats">
@@ -89,7 +89,7 @@
             </section>
 
             <!-- ============ 筛选 ============ -->
-            <section class="wq-filters panel panel--tight" aria-label="筛选与搜索">
+            <section v-if="stats.total" class="wq-filters panel panel--tight" aria-label="筛选与搜索">
                 <div class="wq-filters__row">
                     <div class="seg" role="group" aria-label="掌握状态筛选">
                         <button v-for="tab in statusTabs" :key="tab.value" type="button" class="seg__btn"
@@ -148,6 +148,10 @@
             </div>
 
             <!-- ============ 空状态 ============ -->
+            <section v-else-if="wrongQuestionsStore.error" class="panel panel--pad" role="alert">
+                错题加载失败
+                <button class="btn btn--warm" type="button" @click="loadData">重试</button>
+            </section>
             <section v-else-if="filteredQuestions.length === 0" class="wq-empty-wrap">
                 <!-- 一道错题都没有 -->
                 <div v-if="wrongQuestionsStore.questions.length === 0" class="panel wq-empty">
@@ -164,14 +168,10 @@
                         <h2 class="wq-empty__title">作战室还空着</h2>
                         <p class="wq-empty__text">
                             在文章答题时点击「加入错题本」，或被批阅为「错误」的题目会自动收集到这里。
-                            收录第一道错题，掌握率就从这里开始。
                         </p>
                         <div class="empty__actions">
                             <router-link to="/" class="btn btn--primary">
                                 <i class="fas fa-book-open"></i> 去文章练习
-                            </router-link>
-                            <router-link to="/category" class="btn btn--ghost">
-                                <i class="fas fa-layer-group"></i> 浏览资料
                             </router-link>
                         </div>
                     </div>
@@ -584,6 +584,7 @@ const filteredQuestions = computed(() => {
 const booted = ref(false)
 
 async function loadData() {
+    booted.value = false
     try {
         await blogStore.loadArticleData()
         const studentId = wrongQuestionsStore.getStudentId(authStore.currentUser)
@@ -1845,7 +1846,7 @@ watch([filteredQuestions, expandedId, modalVisible], () => {
     }
 
     .wq-empty__art {
-        max-width: 220px;
+        max-width: min(36vw, 168px);
         margin: 0 auto;
     }
 
@@ -1879,9 +1880,17 @@ watch([filteredQuestions, expandedId, modalVisible], () => {
         flex: 1;
     }
 
-    .wq-ring {
-        flex-direction: column;
-        align-items: flex-start;
+    .wq-ring__dial { width: 84px; height: 84px; }
+    .wq-ring__hint { display: none; }
+    .wq-hero { gap: 14px; }
+    .wq-filters { padding: 12px; }
+    .wq-filters .seg__btn {
+        flex: 1 0 auto;
+        justify-content: center;
+        padding: 0 3px;
+        gap: 3px;
+        white-space: nowrap;
+        font-size: .75rem;
     }
 
     .wq-hero .stat-card {
