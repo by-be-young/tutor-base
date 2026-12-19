@@ -4,8 +4,8 @@
 
 ## 1. 基础约定
 
-- Production frontend：`https://learn.be-young.top`（GitHub Pages custom domain）。
-- Production API base URL：`https://api.be-young.top/api/v1`，由 `VITE_API_BASE_URL` 注入。
+- 当前前端入口为 `https://staging-learn.be-young.top`（GitHub Pages custom domain）。
+- 当前 API 基础地址为 `https://staging-api.be-young.top/api/v1`，由 `VITE_API_BASE_URL` 注入。
 - API 只允许配置中的精确 origin，并返回 `Access-Control-Allow-Credentials: true`；禁止 `*`。
 - Content-Type：请求和响应使用 `application/json`；Problem Details 使用 `application/problem+json`。
 - JSON 字段使用 `camelCase`；枚举 wire value 使用小写 `snake_case`。
@@ -45,7 +45,9 @@
 
 ## 4. Problem Details
 
-所有非 2xx 响应采用下列结构：
+`type` 是稳定的错误类型标识符，沿用服务端的 URI。发起请求时使用第 1 节的 API 基础地址。
+
+非 2xx 响应示例如下。
 
 ```json
 {

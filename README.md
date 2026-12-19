@@ -6,8 +6,8 @@
 
 | 入口 | 地址 |
 | --- | --- |
-| 学员端 / 管理端前端 | `https://learn.be-young.top`（GitHub Pages） |
-| Java API | `https://api.be-young.top/api/v1`（staging：`staging-api.be-young.top`） |
+| 学员端 / 管理端前端 | [https://staging-learn.be-young.top](https://staging-learn.be-young.top/)（GitHub Pages） |
+| Java API | `https://staging-api.be-young.top/api/v1` |
 
 ---
 

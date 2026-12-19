@@ -373,15 +373,15 @@ DATABASE_PASSWORD=<本地数据库密码>
 
 ## GitHub Pages 前端
 
-生产前端继续部署在 GitHub Pages，推荐使用同一主域名下的两个子域名：
+当前站点使用同一主域名下的两个子域名。
 
-- `https://learn.be-young.top`：GitHub Pages 前端
-- `https://api.be-young.top`：Java 后端
+- `https://staging-learn.be-young.top`：GitHub Pages 前端
+- `https://staging-api.be-young.top`：Java 后端
 
 带凭据的 CORS 默认拒绝所有来源。通过逗号分隔的环境变量配置精确可信来源：
 
 ```text
-TUTOR_WEB_ALLOWED_ORIGINS=https://learn.be-young.top
+TUTOR_WEB_ALLOWED_ORIGINS=https://staging-learn.be-young.top
 ```
 
 不要使用 `*`。浏览器请求 API 时必须设置 `credentials: 'include'`。不建议让默认 `*.github.io` 域名直接使用

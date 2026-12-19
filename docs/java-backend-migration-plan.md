@@ -43,8 +43,8 @@
 
 ```mermaid
 flowchart LR
-    G["GitHub Pages / learn.be-young.top"] -->|"static files"| B["Browser / Vue 3"]
-    B -->|"credentialed CORS HTTPS"| C["Cloud / api.be-young.top / Nginx"]
+    G["GitHub Pages / staging-learn.be-young.top"] -->|"static files"| B["Browser / Vue 3"]
+    B -->|"credentialed CORS HTTPS"| C["Cloud / staging-api.be-young.top / Nginx"]
     C -->|"/api/v1"| J["Java modular monolith"]
     J --> I["Identity & Access"]
     J --> L["Learning & Review"]
@@ -58,8 +58,8 @@ flowchart LR
     P -. "phase 2" .-> T["Target managed Postgres"]
 ```
 
-最终生产环境保留 GitHub Pages 托管 Vue，但为它配置 `learn.be-young.top`，云端 API 使用
-`api.be-young.top`。两者是不同 origin、相同 site，可以继续使用 API host-only 的
+当前站点由 GitHub Pages 托管 Vue，绑定 `staging-learn.be-young.top`，云端 API 使用
+`staging-api.be-young.top`。两者是不同 origin、相同 site，可以继续使用 API host-only 的
 `HttpOnly + Secure + SameSite=Lax` 服务端会话；前端通过精确 CORS 白名单和
 `credentials: 'include'` 调用 API，长期凭据仍不进入 `localStorage`。
 
@@ -290,9 +290,9 @@ PUT    /api/v1/admin/submissions/{submissionId}/review
 
 ### 推荐生产拓扑
 
-- GitHub Pages 继续托管 Vue build，并绑定 `learn.be-young.top`；构建时只注入
-  `VITE_API_BASE_URL=https://api.be-young.top/api/v1`。
-- 一台小型云主机运行宿主机 Nginx 和 Java container，对外提供 `api.be-young.top`；容器端口只绑定回环地址。
+- GitHub Pages 继续托管 Vue build，并绑定 `staging-learn.be-young.top`；构建时只注入
+  `VITE_API_BASE_URL=https://staging-api.be-young.top/api/v1`。
+- 一台小型云主机运行宿主机 Nginx 和 Java container，对外提供 `staging-api.be-young.top`；容器端口只绑定回环地址。
 - PostgreSQL 优先使用同区域托管服务；它比“同机数据库”更容易获得备份、监控和故障恢复。
 - 若预算必须同机运行 PostgreSQL：独立 volume、数据库端口不暴露公网、每日加密备份到异机/对象存储、定期恢复演练，并监控磁盘空间。
 - 防火墙只开放 80/443 和受限管理入口；SSH 禁止密码登录。
