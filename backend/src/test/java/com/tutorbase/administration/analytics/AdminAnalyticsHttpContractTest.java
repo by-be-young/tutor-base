@@ -314,9 +314,10 @@ class AdminAnalyticsHttpContractTest {
 
     @Test
     void givenClaimedLearnerWhenReadingProfileThenReturnsGlobalRewardsAndScopedProgress() throws Exception {
+        // 101 只有部分答案，102 未设置答案。两篇的待批作答都要计入进度。
         jdbc.update("""
                 INSERT INTO public.article_answer_keys (blog_id, question_id, answer_text)
-                VALUES (101, 'q1', 'a'), (101, 'q2', 'b'), (102, 'q1', 'c'),
+                VALUES (101, 'q2', 'b'),
                        (201, 'q1', 'd'), (301, 'q1', 'e')
                 """);
         insertSubmission(101, ALICE_ID, "q1", "pending", null,

@@ -157,9 +157,9 @@ public class LearningController {
         }
     }
 
-    record AnswerKeyCountResponse(long articleId, int answerCount) {
+    record AnswerKeyCountResponse(long articleId, int answerCount, Integer questionCount) {
         static AnswerKeyCountResponse from(LearningService.AnswerKeyCount count) {
-            return new AnswerKeyCountResponse(count.articleId(), count.answerCount());
+            return new AnswerKeyCountResponse(count.articleId(), count.answerCount(), count.questionCount());
         }
     }
 

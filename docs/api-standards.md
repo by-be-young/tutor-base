@@ -137,7 +137,8 @@
 | Method | Path | Auth | 语义 |
 | --- | --- | --- | --- |
 | PUT | `/articles/{articleId}/submissions/{questionKey}` | content grant | 保存当前账户的当前作答并执行自动批阅 |
-| GET | `/admin/articles/answer-key-article-ids` | administrator | 返回“我的课件”中已设置参考答案的文章 ID |
+| GET | `/admin/articles/answer-key-article-ids` | administrator | 返回“我的课件”中至少填写一道有效答案的文章 ID |
+| GET | `/admin/articles/answer-key-counts` | administrator | 按当前正文题号返回 `questionCount` 和非空答案数 `answerCount`。已删除的题与空答案不计入已填数，旧课件无法读取正文时题数为 null |
 | GET | `/admin/articles/{articleId}/answer-keys` | administrator | 查询一篇文章的参考答案与自动批阅规则；非我的课件返回 403 |
 | PUT | `/admin/articles/{articleId}/answer-keys` | administrator | 创建或替换该文章的参考答案集合；非我的课件拒绝写 |
 | GET | `/admin/articles/{articleId}/study-state?learnerId=` | administrator | 查询指定学习者的文章作答与答案；非我的课件返回 403 |
@@ -222,6 +223,7 @@
 - 测试学员保留正常登录与学习能力，但 analytics 的学员计数、活跃度、待批阅、提交/批阅趋势与 `pendingReviewTarget` 全部排除测试学员；管理端切换器单独分组展示。
 - 特殊测试学员全局最多一个，拥有全部课件访问权限，`/rewards` 返回固定 999999999 积分且抽卡不减少；`/me/content-grants` 返回课件目录全量文章并带 `allArticles=true`，前端据此按静态目录全量放行。
 - 删除学习者会级联删除账户会话、激活码、作答、错题、签到、积分、卡片和任务/成就记录；必须由认领人操作，特殊测试学员与管理员账户关联的学习者不可通过该接口删除。
+- 学生与教师的文章进度及学员档案学科进度均按参考答案与该学员作答的题号并集计数。无参考答案也统计实际提交，待批题数只统计 `review_status=pending` 的作答。
 - 管理员查询学习者作答进度只返回该学习者当前已授权文章；授权被收回的文章不再参与待批阅与进度统计。
 
 ### Courseware Claims

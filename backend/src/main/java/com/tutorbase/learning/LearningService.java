@@ -6,6 +6,8 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
 
 import com.tutorbase.administration.courseware.CoursewareScope;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -13,7 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
-class LearningService {
+class LearningService implements StudyProgressQuery {
 
     private final JdbcClient jdbc;
     private final CoursewareScope coursewareScope;
@@ -47,53 +49,72 @@ class LearningService {
 
     @Transactional(readOnly = true)
     List<Long> answerKeyArticleIds(long administratorAccountId) {
-        return jdbc.sql("""
-                SELECT DISTINCT answer.blog_id
-                FROM public.article_answer_keys AS answer
-                WHERE %s
-                ORDER BY answer.blog_id
-                """.formatted(coursewareScope.visibleArticlePredicate("answer.blog_id")))
-                .param("administratorAccountId", administratorAccountId)
-                .query(Long.class)
-                .list();
+        return answerKeyCounts(administratorAccountId).stream()
+                .filter(item -> item.answerCount() > 0)
+                .map(AnswerKeyCount::articleId)
+                .toList();
     }
 
-    /** 每篇已填写答案的题数；空答案且未开启自动批阅的行不算已设置。 */
+    /** 以当前正文的题号为准。没有托管正文的旧课件仅统计可见的非空答案。 */
     @Transactional(readOnly = true)
     List<AnswerKeyCount> answerKeyCounts(long administratorAccountId) {
-        return jdbc.sql("""
-                SELECT answer.blog_id,
-                       count(*) FILTER (
-                           WHERE btrim(answer.answer_text) <> '' OR answer.auto_grade
-                       ) AS answer_count
+        Map<Long, Set<String>> slots = snapshots.publishedQuestionIds(administratorAccountId);
+        Map<Long, Integer> counts = new TreeMap<>();
+        slots.keySet().forEach(id -> counts.put(id, 0));
+        jdbc.sql("""
+                SELECT answer.blog_id, answer.question_id, answer.answer_text
                 FROM public.article_answer_keys AS answer
                 WHERE %s
-                GROUP BY answer.blog_id
-                ORDER BY answer.blog_id
                 """.formatted(coursewareScope.visibleArticlePredicate("answer.blog_id")))
                 .param("administratorAccountId", administratorAccountId)
-                .query(AnswerKeyCount::map)
-                .list();
+                .query(row -> {
+                    long id = row.getLong("blog_id");
+                    Set<String> ids = slots.get(id);
+                    boolean current = ids == null || ids.contains(row.getString("question_id"));
+                    String text = row.getString("answer_text");
+                    counts.merge(id, current && !text.isBlank() ? 1 : 0, Integer::sum);
+                });
+        return counts.entrySet().stream()
+                .map(entry -> new AnswerKeyCount(entry.getKey(), entry.getValue(),
+                        slots.containsKey(entry.getKey()) ? slots.get(entry.getKey()).size() : null))
+                .toList();
     }
+
+    // 与 combine 一致：有答案未提交、提交但无答案、两者都有的题号各计一次。
+    // 先限定学员与授权范围再合并，避免其他学员的同题提交影响统计。
+    private static final String QUESTION_PROGRESS = """
+            WITH granted AS (
+                SELECT DISTINCT unnest(permissions)::bigint AS blog_id
+                FROM public.student WHERE id = :learnerId
+            ), questions AS (
+                SELECT blog_id, question_id, submission.review_status,
+                       coalesce(answer.teacher_account_id, submission.teacher_account_id) AS teacher_account_id
+                FROM (
+                    SELECT blog_id, question_id, teacher_account_id
+                    FROM public.article_answer_keys JOIN granted USING (blog_id)
+                ) AS answer
+                FULL JOIN (
+                    SELECT blog_id, question_id, teacher_account_id, review_status
+                    FROM public.article_question_submissions JOIN granted USING (blog_id)
+                    WHERE student_id = :learnerId
+                ) AS submission USING (blog_id, question_id)
+            )
+            """;
+
+    private static final String ARTICLE_PROGRESS = QUESTION_PROGRESS + """
+            SELECT questions.blog_id,
+                   count(*) AS total_questions,
+                   count(review_status) AS submitted_questions,
+                   count(*) FILTER (WHERE review_status = 'pending') AS pending_reviews
+            FROM questions
+            WHERE %s
+            GROUP BY questions.blog_id
+            ORDER BY questions.blog_id
+            """;
 
     @Transactional(readOnly = true)
     List<ArticleProgress> learnerProgress(long learnerId) {
-        return jdbc.sql("""
-                SELECT answer.blog_id,
-                       count(*) AS total_questions,
-                       count(submission.id) AS submitted_questions,
-                       count(*) FILTER (WHERE submission.review_status = 'pending') AS pending_reviews
-                FROM public.student AS learner
-                JOIN public.article_answer_keys AS answer
-                  ON answer.blog_id = ANY (learner.permissions::bigint[])
-                LEFT JOIN public.article_question_submissions AS submission
-                  ON submission.blog_id = answer.blog_id
-                 AND submission.question_id = answer.question_id
-                 AND submission.student_id = learner.id
-                WHERE learner.id = :learnerId
-                GROUP BY answer.blog_id
-                ORDER BY answer.blog_id
-                """)
+        return jdbc.sql(ARTICLE_PROGRESS.formatted("TRUE"))
                 .param("learnerId", learnerId)
                 .query(ArticleProgress::map).list();
     }
@@ -101,26 +122,37 @@ class LearningService {
     @Transactional(readOnly = true)
     List<ArticleProgress> administratorProgress(long administratorAccountId, long learnerId) {
         requireLearnerExists(learnerId);
-        return jdbc.sql("""
-                SELECT answer.blog_id,
-                       count(*) AS total_questions,
-                       count(submission.id) AS submitted_questions,
-                       count(*) FILTER (WHERE submission.review_status = 'pending') AS pending_reviews
-                FROM public.article_answer_keys AS answer
-                JOIN public.student AS learner
-                  ON learner.id = :learnerId
-                 AND answer.blog_id = ANY (learner.permissions::bigint[])
-                LEFT JOIN public.article_question_submissions AS submission
-                  ON submission.blog_id = answer.blog_id
-                 AND submission.question_id = answer.question_id
-                 AND submission.student_id = :learnerId
-                WHERE %s
-                GROUP BY answer.blog_id
-                ORDER BY answer.blog_id
-                """.formatted(coursewareScope.visibleArticlePredicate("answer.blog_id")))
+        return jdbc.sql(ARTICLE_PROGRESS.formatted(coursewareScope.visibleArticlePredicate("questions.blog_id")))
                 .param("learnerId", learnerId)
                 .param("administratorAccountId", administratorAccountId)
                 .query(ArticleProgress::map).list();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<SubjectProgress> subjectProgress(long administratorAccountId, long learnerId) {
+        return jdbc.sql(QUESTION_PROGRESS + """
+                SELECT catalog.subject,
+                       count(*) AS total_questions,
+                       count(questions.review_status) AS submitted_questions,
+                       count(*) FILTER (WHERE questions.review_status = 'pending') AS pending_reviews
+                FROM questions
+                JOIN LATERAL (
+                    SELECT DISTINCT subject
+                    FROM public.courseware_catalog
+                    WHERE article_id = questions.blog_id
+                      AND (questions.teacher_account_id IS NULL OR teacher_account_id = questions.teacher_account_id)
+                ) AS catalog ON true
+                WHERE %s
+                GROUP BY catalog.subject
+                ORDER BY catalog.subject
+                """.formatted(coursewareScope.visibleArticlePredicate("questions.blog_id")))
+                .param("administratorAccountId", administratorAccountId)
+                .param("learnerId", learnerId)
+                .query((row, index) -> new SubjectProgress(row.getString("subject"),
+                        row.getLong("total_questions"), row.getLong("submitted_questions"),
+                        row.getLong("pending_reviews")))
+                .list();
     }
 
     @Transactional
@@ -463,9 +495,6 @@ class LearningService {
         }
     }
 
-    record AnswerKeyCount(long articleId, int answerCount) {
-        static AnswerKeyCount map(ResultSet row, int rowNumber) throws SQLException {
-            return new AnswerKeyCount(row.getLong("blog_id"), row.getInt("answer_count"));
-        }
+    record AnswerKeyCount(long articleId, int answerCount, Integer questionCount) {
     }
 }

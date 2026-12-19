@@ -112,3 +112,15 @@ export function flattenTree(node, result = []) {
   for (const child of node.children || []) flattenTree(child, result)
   return result
 }
+
+/** 批阅与设置答案共用同一目录，保留根目录文件和同名不同 ID 的课件。 */
+export function buildArticlePicker(subject, articles) {
+  const tree = buildCoursewareTree(subject, articles.map(article => ({
+    ...article, articleId: article.id, logicalPath: article.path
+  })))
+  for (const node of flattenTree(tree)) {
+    node.date = node.article.date
+    node.series = node.article.series
+  }
+  return tree.children
+}

@@ -13,6 +13,8 @@ import java.util.Map;
 
 import com.tutorbase.administration.courseware.CoursewareScope;
 import com.tutorbase.administration.learner.LearnerQuery;
+import com.tutorbase.learning.StudyProgressQuery;
+import com.tutorbase.learning.StudyProgressQuery.SubjectProgress;
 import com.tutorbase.shared.security.LearnerClaimAccess;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
@@ -77,15 +79,17 @@ class AdminAnalyticsService {
     private final CoursewareScope coursewareScope;
     private final LearnerQuery learnerQuery;
     private final LearnerClaimAccess learnerClaims;
+    private final StudyProgressQuery studyProgress;
     private final Clock clock;
     private final ZoneId zone;
 
     AdminAnalyticsService(JdbcClient jdbc, CoursewareScope coursewareScope, LearnerQuery learnerQuery,
-                          LearnerClaimAccess learnerClaims, Clock clock, ZoneId zone) {
+                          LearnerClaimAccess learnerClaims, StudyProgressQuery studyProgress, Clock clock, ZoneId zone) {
         this.jdbc = jdbc;
         this.coursewareScope = coursewareScope;
         this.learnerQuery = learnerQuery;
         this.learnerClaims = learnerClaims;
+        this.studyProgress = studyProgress;
         this.clock = clock;
         this.zone = zone;
     }
@@ -142,7 +146,7 @@ class AdminAnalyticsService {
         LocalDate today = LocalDate.now(clock.withZone(zone));
         LocalDate activityStart = today.minusDays(PROFILE_ACTIVITY_DAYS - 1L);
         long checkInDays = countCheckInDays(learnerId, activityStart, today);
-        List<SubjectProgress> subjectProgress = subjectProgress(administratorAccountId, learnerId);
+        List<SubjectProgress> subjectProgress = studyProgress.subjectProgress(administratorAccountId, learnerId);
         List<RecentSubmission> recentSubmissions =
                 recentSubmissions(administratorAccountId, learnerId);
         Map<LocalDate, Long> dailySubmissions =
@@ -328,38 +332,6 @@ class AdminAnalyticsService {
                 .single();
     }
 
-    private List<SubjectProgress> subjectProgress(long administratorAccountId, long learnerId) {
-        return jdbc.sql("""
-                SELECT catalog.subject,
-                       count(*) AS total_questions,
-                       count(submission.id) AS submitted_questions,
-                       count(*) FILTER (WHERE submission.review_status = 'pending') AS pending_reviews
-                FROM public.article_answer_keys AS answer
-                JOIN public.student AS learner
-                  ON learner.id = :learnerId
-                 AND answer.blog_id = ANY (learner.permissions::bigint[])
-                JOIN public.courseware_catalog AS catalog
-                  ON catalog.article_id = answer.blog_id
-                 AND (answer.teacher_account_id IS NULL
-                      OR catalog.teacher_account_id = answer.teacher_account_id)
-                LEFT JOIN public.article_question_submissions AS submission
-                  ON submission.blog_id = answer.blog_id
-                 AND submission.question_id = answer.question_id
-                 AND submission.student_id = :learnerId
-                WHERE %s
-                GROUP BY catalog.subject
-                ORDER BY catalog.subject
-                """.formatted(coursewareScope.visibleArticlePredicate("catalog.article_id")))
-                .param("administratorAccountId", administratorAccountId)
-                .param("learnerId", learnerId)
-                .query((resultSet, rowNumber) -> new SubjectProgress(
-                        resultSet.getString("subject"),
-                        resultSet.getLong("total_questions"),
-                        resultSet.getLong("submitted_questions"),
-                        resultSet.getLong("pending_reviews")))
-                .list();
-    }
-
     private List<RecentSubmission> recentSubmissions(long administratorAccountId, long learnerId) {
         return jdbc.sql("""
                 SELECT submission.blog_id,
@@ -465,10 +437,6 @@ class AdminAnalyticsService {
             recentSubmissions = List.copyOf(recentSubmissions);
             activity = List.copyOf(activity);
         }
-    }
-
-    record SubjectProgress(String subject, long totalQuestions, long submittedQuestions,
-                           long pendingReviews) {
     }
 
     record RecentSubmission(long articleId, String questionId, String reviewStatus,

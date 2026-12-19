@@ -34,7 +34,7 @@
                             :class="{ 'is-active': activeFilter === filter.value }"
                             :aria-pressed="activeFilter === filter.value" @click="activeFilter = filter.value">
                             {{ filter.label }}
-                            <span class="seg__count">{{ filter.count }}</span>
+                            <span class="seg__count">{{ filter.count ?? '—' }}</span>
                         </button>
                     </div>
                     <div class="input-wrap answer-search">
@@ -52,6 +52,12 @@
                             <div class="skeleton answer-skeleton"></div>
                         </div>
 
+                        <EmptyState v-else-if="keysError" icon="fas fa-triangle-exclamation" title="答案进度加载失败">
+                            <button type="button" class="btn btn--soft btn--sm" @click="loadAnswerKeysCache">
+                                重新加载答案进度
+                            </button>
+                        </EmptyState>
+
                         <EmptyState v-else-if="!currentSubject" icon="fas fa-folder-open" title="未选择学科" />
 
                         <EmptyState v-else-if="filteredArticles.length === 0" icon="fas fa-filter"
@@ -60,11 +66,11 @@
                         <div v-else class="answer-tree">
                             <ClickableTreeNode v-for="node in treeData" :key="node.name + (node.isFile ? node.blogId : '')"
                                 :node="node" :marked-ids="completeArticleIds" marked-label="已设置" :tone="currentTone"
-                                :initially-expanded="activeFilter === 'unset'" @file-click="openArticle" />
+                                :badge-map="missingCounts" badge-label="题未填" :initially-expanded="true" @file-click="openArticle" />
                         </div>
                     </section>
 
-                    <section v-if="selectedArticle || filteredArticles.length > 0" class="answer-editor" aria-live="polite">
+                    <section v-if="selectedArticle || (!loadingKeys && !keysError && filteredArticles.length > 0)" class="answer-editor" aria-live="polite">
                         <EmptyState v-if="!selectedArticle" icon="fas fa-pen-to-square"
                             title="选择一篇文章开始设置答案"
                             text="从文章列表选择后，这里会出现题目与答案编辑区。" />
@@ -106,6 +112,7 @@
                                         <span class="chip" :class="`chip--${currentTone}`">{{ selectedArticle.series }}</span>
                                         <span v-if="selectedArticle.date" class="tag">{{ selectedArticle.date }}</span>
                                         <span class="tag">{{ selectedArticle.questions.length }} 道题</span>
+                                        <span v-if="unfilledCount" class="chip chip--amber">还差 {{ unfilledCount }} 题</span>
                                     </div>
                                 </div>
                                 <div class="answer-editor__head-actions">
@@ -140,7 +147,7 @@
                                     <header class="answer-card__head">
                                         <span class="answer-card__index">第 {{ question.index }} 题</span>
                                         <span class="tag mono">#{{ question.questionId }}</span>
-                                        <span v-if="question.wasSet" class="chip chip--lime">
+                                        <span v-if="question.wasSet && hasAnswer(question)" class="chip chip--lime">
                                             <i aria-hidden="true" class="fas fa-circle-check"></i>
                                             已设置
                                         </span>
@@ -195,11 +202,12 @@ import { useArticleStore } from '@/stores/blogStore'
 import { useCoursewareStore } from '@/stores/coursewareStore'
 import { loadArticleMarkdown } from '@/utils/articleContent'
 import { extractAnswerIds } from '@/utils/questionText'
-import { isAnswerComplete, needsAnswer as articleNeedsAnswer } from '@/utils/coursewareAnswerFilter'
+import { answerProgress } from '@/utils/coursewareAnswerFilter'
 import { learningGateway } from '@/gateways/learningGateway'
 import { showToast } from '@/utils/toast'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import ClickableTreeNode from './ClickableTreeNode.vue'
+import { buildArticlePicker } from '@/utils/coursewareTree'
 
 const props = defineProps({
     blogData: { type: Array, default: () => [] },
@@ -215,7 +223,8 @@ const activeFilter = ref('unset')
 const keyword = ref('')
 
 const answerKeyCounts = ref(new Map())
-const loadingKeys = ref(false)
+const loadingKeys = ref(true)
+const keysError = ref(false)
 
 const selectedArticle = ref(null)
 const saving = ref(false)
@@ -252,37 +261,38 @@ const scopedArticles = computed(() => props.blogData
 
 const subjectArticles = computed(() => scopedArticles.value.filter(blog => blog.series === currentSubject.value))
 
-// 清单已带题目数；只有打开过、确认无题的旧数据才回退到本地集合。
-const noQuestionIds = ref(new Set())
+// 当前发布正文的题数优先于历史清单。未确认题数时不凭已有答案推断整篇已完成。
+const progressById = computed(() => {
+    const result = new Map()
+    for (const article of subjectArticles.value) {
+        const saved = answerKeyCounts.value.get(Number(article.id))
+        const questionCount = saved?.questionCount ?? article.questionCount
+        result.set(Number(article.id), answerProgress({ questionCount }, saved?.answerCount))
+    }
+    return result
+})
 
-function answerCountOf(blog) {
-    return answerKeyCounts.value.get(Number(blog.id)) || 0
-}
-
-function isComplete(blog) {
-    return isAnswerComplete(blog, answerCountOf(blog), Array.from(noQuestionIds.value))
-}
-
-const completeArticleIds = computed(() => scopedArticles.value.filter(isComplete).map(blog => Number(blog.id)))
+const isComplete = article => progressById.value.get(Number(article.id))?.complete
+const needsAnswer = article => progressById.value.get(Number(article.id))?.pending
+const completeArticleIds = computed(() => subjectArticles.value.filter(isComplete).map(article => Number(article.id)))
+const missingCounts = computed(() => {
+    const missing = new Map()
+    for (const [id, progress] of progressById.value) {
+        if (progress.total > progress.answered) missing.set(id, progress.total - progress.answered)
+    }
+    return missing
+})
 
 const subjectStats = computed(() => props.allSubjects
-    .map(subject => {
-        const articles = scopedArticles.value.filter(blog => blog.series === subject)
-        if (articles.length === 0) return null
-        const setCount = articles.filter(isComplete).length
-        return { subject, tone: subjectTone(subject), total: articles.length, setCount }
-    })
-    .filter(Boolean))
-
-function needsAnswer(blog) {
-    return articleNeedsAnswer(blog, answerCountOf(blog), Array.from(noQuestionIds.value))
-}
+    .filter(subject => scopedArticles.value.some(blog => blog.series === subject))
+    .map(subject => ({ subject, tone: subjectTone(subject) })))
 
 // 筛选标签右侧保留数量（待设置/已设置/全部），只针对当前学科；纯讲义不进入待设置。
 const filters = computed(() => {
     const articles = subjectArticles.value
-    const setCount = articles.filter(isComplete).length
-    const pendingCount = articles.filter(needsAnswer).length
+    const available = !loadingKeys.value && !keysError.value
+    const setCount = available ? articles.filter(isComplete).length : null
+    const pendingCount = available ? articles.filter(needsAnswer).length : null
     return [
         { value: 'unset', label: '待设置', count: pendingCount },
         { value: 'set', label: '已设置', count: setCount },
@@ -307,7 +317,7 @@ const filteredArticles = computed(() => {
     return articles
 })
 
-const treeData = computed(() => buildTree(filteredArticles.value))
+const treeData = computed(() => buildArticlePicker(currentSubject.value, filteredArticles.value))
 
 const dirty = computed(() => {
     const article = selectedArticle.value
@@ -315,9 +325,12 @@ const dirty = computed(() => {
     return JSON.stringify(article.questions.map(rowsOf)) !== snapshot.value
 })
 
+const unfilledCount = computed(() => (selectedArticle.value?.questions || [])
+    .filter(question => !hasAnswer(question)).length)
+
 const autoGradeCount = computed(() => {
     const questions = selectedArticle.value?.questions || []
-    return questions.filter(question => question.autoGrade).length
+    return questions.filter(question => question.autoGrade && hasAnswer(question)).length
 })
 
 function rowsOf(question) {
@@ -328,112 +341,52 @@ function rowsOf(question) {
     }
 }
 
-function buildTree(articles) {
-    const root = { children: [] }
-
-    articles.forEach(blog => {
-        const parts = blog.path.split('/')
-        const dirParts = parts.slice(1)
-        const title = blog.title
-        let current = root
-
-        for (let i = 0; i < dirParts.length; i++) {
-            const part = dirParts[i]
-            if (i === dirParts.length - 1) {
-                if (!current.children.find(child => child.name === title && child.isFile)) {
-                    current.children.push({
-                        name: title,
-                        isFile: true,
-                        blogId: blog.id,
-                        date: blog.date,
-                        series: blog.series
-                    })
-                }
-            } else {
-                let dirNode = current.children.find(child => child.name === part && !child.isFile)
-                if (!dirNode) {
-                    dirNode = { name: part, isFile: false, children: [] }
-                    current.children.push(dirNode)
-                }
-                current = dirNode
-            }
-        }
-    })
-
-    function sortNode(node) {
-        if (!node.children) return
-        node.children.sort((left, right) => {
-            if (left.isFile !== right.isFile) return left.isFile ? 1 : -1
-            return left.name.localeCompare(right.name)
-        })
-        node.children.forEach(child => { if (!child.isFile) sortNode(child) })
-    }
-    sortNode(root)
-
-    return root.children
+function hasAnswer(row) {
+    return String(row.answerText ?? '').trim().length > 0
 }
 
-async function fetchArticleMarkdown(blog) {
-    return loadArticleMarkdown(blog)
+function rememberProgress(articleId, rows) {
+    answerKeyCounts.value.set(Number(articleId), {
+        questionCount: rows.length,
+        answerCount: rows.filter(hasAnswer).length
+    })
 }
 
 async function openArticle(blogId) {
-    const blog = props.blogData.find(item => Number(item.id) === Number(blogId))
+    const blog = scopedArticles.value.find(item => Number(item.id) === Number(blogId))
     if (!blog) return
 
-    // 清单里没有题目信息，必须读托管正文解析题号；「暂无题目」只能在解析之后判断。
     selectedArticle.value = { ...blog, questions: [], loading: true, error: '', noQuestions: false }
+    const request = selectedArticle.value
     snapshot.value = ''
     try {
-        const [markdownResult, keysResult] = await Promise.allSettled([
-            fetchArticleMarkdown(blog),
+        const [markdown, keys] = await Promise.all([
+            loadArticleMarkdown(blog),
             learningGateway.getAnswerKeys(blogId)
         ])
-        if (keysResult.status === 'rejected') throw keysResult.reason
-
-        const markdown = markdownResult.status === 'fulfilled' ? markdownResult.value : ''
-        const keys = keysResult.value || []
+        if (selectedArticle.value !== request) return
+        if (!markdown?.trim()) throw new Error('无法读取文章内容，请稍后重试。')
         const keyMap = new Map(keys.map(item => [String(item.questionId), item]))
-
-        // 以文章占位符解析出的题号为主；若正文解析异常，仍保留已存在的答案配置，避免保存时误删。
-        const questionIds = extractAnswerIds(markdown || '')
-        keyMap.forEach((_, questionId) => {
-            if (!questionIds.includes(questionId)) questionIds.push(questionId)
-        })
-
-        if (!questionIds.length) {
-            if (markdownResult.status === 'fulfilled') {
-                noQuestionIds.value = new Set([...noQuestionIds.value, Number(blog.id)])
-            }
-            selectedArticle.value = {
-                ...blog,
-                questions: [],
-                noQuestions: markdownResult.status === 'fulfilled',
-                loading: false,
-                error: markdownResult.status === 'rejected' ? '无法读取文章内容，请稍后重试。' : ''
-            }
-            return
-        }
-        noQuestionIds.value.delete(Number(blog.id))
-
-        const questions = questionIds.map((questionId, index) => {
+        const questions = extractAnswerIds(markdown).map((questionId, index) => {
             const key = keyMap.get(questionId)
+            keyMap.delete(questionId)
             return {
                 questionId,
                 index: index + 1,
                 answerText: key?.answerText || '',
                 autoGrade: Boolean(key?.autoGrade),
-                wasSet: Boolean(key && (String(key.answerText || '').trim() !== '' || key.autoGrade))
+                wasSet: Boolean(key && hasAnswer(key))
             }
         })
-        selectedArticle.value = { ...blog, questions, loading: false, error: '', noQuestions: false }
+        // 整组保存时原样保留历史题的设置，但不让它们冒充当前正文里的题目。
+        const previousKeys = Array.from(keyMap.values(), rowsOf)
+        rememberProgress(blog.id, questions)
+        selectedArticle.value = { ...blog, questions, previousKeys, loading: false, error: '', noQuestions: !questions.length }
         snapshot.value = JSON.stringify(questions.map(rowsOf))
     } catch (error) {
+        if (selectedArticle.value !== request) return
         selectedArticle.value = {
-            ...blog,
-            questions: [],
-            noQuestions: false,
-            loading: false,
+            ...blog, questions: [], noQuestions: false, loading: false,
             error: error.message || '加载文章题目失败，请稍后重试。'
         }
     }
@@ -461,51 +414,46 @@ function selectSubject(subject) {
 
 async function loadAnswerKeysCache() {
     loadingKeys.value = true
+    keysError.value = false
     try {
         const counts = await learningGateway.getAnswerKeyCounts()
         const next = new Map()
         for (const item of counts || []) {
             const id = Number(item.articleId)
-            if (Number.isFinite(id)) next.set(id, Number(item.answerCount) || 0)
+            if (Number.isFinite(id)) next.set(id, {
+                answerCount: Number(item.answerCount) || 0,
+                questionCount: item.questionCount
+            })
         }
         answerKeyCounts.value = next
     } catch (error) {
+        keysError.value = true
         console.error('加载答案数据失败:', error)
     } finally {
         loadingKeys.value = false
     }
 }
 
-function rememberAnswerCount(articleId, count) {
-    const next = new Map(answerKeyCounts.value)
-    next.set(Number(articleId), Number(count) || 0)
-    answerKeyCounts.value = next
-}
-
 async function saveAnswerKeys() {
     const article = selectedArticle.value
     if (!article || saving.value || !article.questions.length) return
 
-    const rows = article.questions.map(question => ({
-        questionId: question.questionId,
-        answerText: question.answerText,
-        autoGrade: Boolean(question.autoGrade)
-    }))
-    const hasContent = rows.some(row => row.answerText.trim() !== '' || row.autoGrade)
-    if (!hasContent) {
-        showToast('请先填写至少一道题的标准答案，或开启自动批阅', 'warn')
+    const rows = article.questions.map(rowsOf)
+    const empty = !rows.some(hasAnswer)
+    if (empty && !article.questions.some(question => question.wasSet)) {
+        showToast('请先填写至少一道题的标准答案', 'warn')
         return
     }
+    if (empty && !window.confirm('确定清空这篇课件当前所有题目的参考答案吗？')) return
 
     saving.value = true
     try {
-        await learningGateway.replaceAnswerKeys(article.id, rows)
-        article.questions.forEach(question => {
-            question.wasSet = String(question.answerText || '').trim() !== '' || Boolean(question.autoGrade)
-        })
-        snapshot.value = JSON.stringify(article.questions.map(rowsOf))
-        rememberAnswerCount(article.id, rows.filter(row =>
-            row.answerText.trim() !== '' || row.autoGrade).length)
+        await learningGateway.replaceAnswerKeys(article.id, [...rows, ...article.previousKeys])
+        rememberProgress(article.id, rows)
+        if (selectedArticle.value === article) {
+            article.questions.forEach((question, index) => { question.wasSet = hasAnswer(rows[index]) })
+            snapshot.value = JSON.stringify(rows)
+        }
         showToast(`「${article.title}」答案已保存`, 'success')
     } catch (error) {
         showToast(error.message || '答案保存失败，请稍后重试', 'error')

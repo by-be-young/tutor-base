@@ -130,6 +130,15 @@ test('administrator and learner complete the protected learning journey', async 
   expect(submission.body.reviewStatus).toBe('pending')
   expect((await api(page, '/articles/23/study-state')).body.questions[0].answerText).toBeNull()
 
+  // 第二题没有参考答案。学生和教师的文章进度都需要计入它。
+  const withoutKey = await api(page, '/articles/23/submissions/2', {
+    method: 'PUT', body: { answerText: 'manual-review' }
+  })
+  expect(withoutKey.status).toBe(200)
+  expect(withoutKey.body.reviewStatus).toBe('pending')
+  const expectedProgress = { articleId: 23, totalQuestions: 2, submittedQuestions: 2, pendingReviews: 2 }
+  expect((await api(page, '/articles/study-progress')).body).toEqual([expectedProgress])
+
   const manualWrong = await api(page, '/wrong-book/entries', {
     method: 'POST',
     body: { sourceArticleId: 23, sourceQuestionId: '1', myAnswer: 'learner-draft' }
@@ -159,11 +168,14 @@ test('administrator and learner complete the protected learning journey', async 
   expect((await api(page, '/sessions', {
     method: 'POST', body: { username: administrator, password: administratorPassword }
   })).status).toBe(200)
+  const progressPath = `/admin/learners/${learnerId}/study-progress`
+  expect((await api(page, progressPath)).body).toEqual([expectedProgress])
   const reviewed = await api(page, `/admin/articles/23/learners/${learnerId}/submissions/1/review`, {
     method: 'PUT', body: { result: 'wrong' }
   })
   expect(reviewed.status).toBe(200)
   expect(reviewed.body.reviewResult).toBe('wrong')
+  expect((await api(page, progressPath)).body).toEqual([{ ...expectedProgress, pendingReviews: 1 }])
 
   expect((await api(page, `/admin/learners/${learnerId}/impersonate`, { method: 'POST' })).status).toBe(200)
   const automaticWrongBook = await api(page, '/wrong-book')

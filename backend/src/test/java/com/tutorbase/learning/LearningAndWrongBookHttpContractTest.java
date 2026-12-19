@@ -89,6 +89,51 @@ class LearningAndWrongBookHttpContractTest {
     }
 
     @Test
+    void pendingProgressIncludesSubmissionsWithoutKeysAndCountsMatchingKeysOnce() throws Exception {
+        jdbc.update("DELETE FROM public.article_answer_keys");
+        jdbc.update("""
+                INSERT INTO public.article_question_submissions (blog_id, student_id, question_id, answer_text)
+                SELECT 10, 5, n::text, 'draft' FROM generate_series(1, 5) AS n
+                """);
+        jdbc.update("""
+                INSERT INTO public.article_question_submissions (blog_id, student_id, question_id, answer_text)
+                VALUES (10, 6, 'other', 'draft'), (99, 5, 'hidden', 'draft')
+                """);
+        Cookie learner = login("Alice", "Learner-password-2026");
+        Cookie admin = login("young", "Admin-password-2026");
+        String progress = "/api/v1/admin/learners/5/study-progress";
+        mvc.perform(get("/api/v1/admin/articles/10/study-state").param("learnerId", "5").cookie(admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.questions.length()").value(5));
+        mvc.perform(get(progress).cookie(admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].articleId").value(10))
+                .andExpect(jsonPath("$[0].pendingReviews").value(5));
+        mvc.perform(get("/api/v1/articles/study-progress").cookie(learner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].submittedQuestions").value(5))
+                .andExpect(jsonPath("$[0].pendingReviews").value(5));
+
+        jdbc.update("""
+                INSERT INTO public.article_answer_keys (blog_id, question_id, answer_text)
+                VALUES (10, '1', 'key'), (10, '6', 'key')
+                """);
+        String token = csrf(admin);
+        for (int i = 1; i <= 5; i++) {
+            mvc.perform(put("/api/v1/admin/articles/10/learners/5/submissions/{id}/review", i)
+                            .cookie(admin).header("X-CSRF-TOKEN", token)
+                            .contentType(MediaType.APPLICATION_JSON).content("{\"result\":\"correct\"}"))
+                    .andExpect(status().isOk());
+            mvc.perform(get(progress).cookie(admin))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$[0].totalQuestions").value(6))
+                    .andExpect(jsonPath("$[0].submittedQuestions").value(5))
+                    .andExpect(jsonPath("$[0].pendingReviews").value(5 - i));
+        }
+    }
+
+    @Test
     void answerIsHiddenUntilServerAutoGradesAndWrongAnswerIsCollectedAtomically() throws Exception {
         Cookie learner = login("Alice", "Learner-password-2026");
         mvc.perform(get("/api/v1/articles/10/study-state").cookie(learner))

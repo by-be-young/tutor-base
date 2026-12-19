@@ -32,7 +32,9 @@
                         :class="{ 'is-active': activeFilter === filter.value }"
                         :aria-pressed="activeFilter === filter.value" @click="activeFilter = filter.value">
                         {{ filter.label }}
-                        <span class="seg__count">{{ filter.count }}</span>
+                        <span class="seg__count" :title="filter.count == null ? '进度暂不可用' : filter.count + ' 篇'">
+                            {{ filter.count ?? '—' }}
+                        </span>
                     </button>
                 </div>
                 <div class="input-wrap review-search">
@@ -44,6 +46,7 @@
 
             <p v-if="progressError" class="field-error review-error">
                 <i aria-hidden="true" class="fas fa-circle-exclamation"></i> {{ progressError }}
+                <button type="button" class="btn btn--soft btn--sm" @click="loadSubmissionStatus">重新加载进度</button>
             </p>
 
             <div class="review-layout">
@@ -80,6 +83,9 @@
 
                     <EmptyState v-else-if="!currentSubject" icon="fas fa-folder-open" title="未选择学科"
                         text="选择一个学科。" />
+
+                    <EmptyState v-else-if="progressError && activeFilter !== 'all'" icon="fas fa-circle-exclamation"
+                        title="暂时无法筛选" text="请重新加载进度，或切换至全部文章。" />
 
                     <EmptyState v-else-if="filteredArticles.length === 0" icon="fas fa-mug-hot"
                         title="没有符合条件的文章" text="切换筛选条件。" />
@@ -135,7 +141,7 @@
                                         <i aria-hidden="true" class="fas fa-inbox"></i>
                                         已交 {{ selectedSubmission.submitted }}/{{ selectedSubmission.total }} 题
                                     </span>
-                                    <span v-if="selectedSubmission && selectedSubmission.total > 0 && !selectedProgress"
+                                    <span v-if="selectedSubmission && selectedSubmission.total > 0 && !selectedArticle.hasAnswerKeys"
                                         class="tag">尚未设置答案</span>
                                     <span v-if="pendingOf(selectedArticle.id) > 0" class="chip chip--amber">
                                         <i aria-hidden="true" class="fas fa-hourglass-half"></i>
@@ -218,6 +224,7 @@ import { buildProgressMap, isPending as progressIsPending, isUnsubmitted as prog
 import { showToast } from '@/utils/toast'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import ClickableTreeNode from './ClickableTreeNode.vue'
+import { buildArticlePicker } from '@/utils/coursewareTree'
 
 const props = defineProps({
     students: { type: Array, default: () => [] },
@@ -353,7 +360,7 @@ const scopedPendingCountMap = computed(() => {
     return map
 })
 
-// 提交状态以「课件题目数」为准：老师没设答案时后端 progress 没有这一行，按一题未交处理。
+// 提交状态优先使用正文题数。未设置参考答案的作答也参与统计。
 function progressOf(blogId) {
     return scopedProgress.value.get(Number(blogId))
 }
@@ -420,7 +427,9 @@ const filteredArticles = computed(() => {
 // 筛选标签右侧保留数量（待批阅/已批阅/未提交/全部），只针对当前学科
 const filters = computed(() => {
     const articles = subjectArticles.value
-    const countBy = (value) => articles.filter(blog => matchesFilter(blog, value)).length
+    const countBy = (value) => loadingProgress.value || progressError.value
+        ? null
+        : articles.filter(blog => matchesFilter(blog, value)).length
     return [
         { value: 'pending', label: '待批阅', count: countBy('pending') },
         { value: 'reviewed', label: '已批阅', count: countBy('reviewed') },
@@ -429,52 +438,7 @@ const filters = computed(() => {
     ]
 })
 
-const treeData = computed(() => buildTree(filteredArticles.value))
-
-function buildTree(articles) {
-    const root = { children: [] }
-
-    articles.forEach(blog => {
-        const parts = blog.path.split('/')
-        const dirParts = parts.slice(1)
-        const title = blog.title
-        let current = root
-
-        for (let i = 0; i < dirParts.length; i++) {
-            const part = dirParts[i]
-            if (i === dirParts.length - 1) {
-                if (!current.children.find(child => child.name === title && child.isFile)) {
-                    current.children.push({
-                        name: title,
-                        isFile: true,
-                        blogId: blog.id,
-                        date: blog.date,
-                        series: blog.series
-                    })
-                }
-            } else {
-                let dirNode = current.children.find(child => child.name === part && !child.isFile)
-                if (!dirNode) {
-                    dirNode = { name: part, isFile: false, children: [] }
-                    current.children.push(dirNode)
-                }
-                current = dirNode
-            }
-        }
-    })
-
-    function sortNode(node) {
-        if (!node.children) return
-        node.children.sort((left, right) => {
-            if (left.isFile !== right.isFile) return left.isFile ? 1 : -1
-            return left.name.localeCompare(right.name)
-        })
-        node.children.forEach(child => { if (!child.isFile) sortNode(child) })
-    }
-    sortNode(root)
-
-    return root.children
-}
+const treeData = computed(() => buildArticlePicker(currentSubject.value, filteredArticles.value))
 
 function selectSubject(subject) {
     if (currentSubject.value !== subject) selectedArticle.value = null
@@ -522,7 +486,7 @@ async function loadSubmissionStatus() {
         if (request !== progressRequest) return
         console.error('加载提交记录失败:', error)
         articleProgress.value = new Map()
-        progressError.value = '提交记录加载失败，请稍后刷新重试。'
+        progressError.value = '提交记录加载失败。'
     } finally {
         if (request === progressRequest) loadingProgress.value = false
     }
@@ -565,7 +529,14 @@ async function openArticle(blogId) {
             return left.questionId.localeCompare(right.questionId)
         })
         questions.forEach((question, index) => { question.index = index + 1 })
-        selectedArticle.value = { ...blog, questions, loading: false, error: '' }
+        // 学员可能在目录加载后提交。详情接口包含全部题号，用本次快照同步当前篇。
+        articleProgress.value.set(Number(blog.id), {
+            totalQuestions: questions.length,
+            submittedQuestions: questions.filter(question => question.submitted).length,
+            pendingReviews: questions.filter(question => question.reviewStatus === 'pending').length
+        })
+        const hasAnswerKeys = questions.some(question => question.referenceAnswer.trim())
+        selectedArticle.value = { ...blog, questions, hasAnswerKeys, loading: false, error: '' }
         return selectedArticle.value
     } catch (error) {
         if (request !== selectedArticle.value) return

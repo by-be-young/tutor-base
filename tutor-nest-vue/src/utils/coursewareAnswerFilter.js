@@ -18,10 +18,10 @@ export function answerProgress(article, answerCount = 0, noQuestionIds = []) {
   }
   const answered = Math.max(0, Number(answerCount) || 0)
   if (!hasQuestionCount(article)) {
-    return { total: null, answered, pending: answered === 0, complete: answered > 0 }
+    return { total: null, answered, pending: true, complete: false }
   }
   const total = Math.max(0, Number(article.questionCount))
-  return { total, answered, pending: answered < total, complete: answered >= total }
+  return { total, answered, pending: answered !== total, complete: answered === total }
 }
 
 /** 未全部设置且确实有题目的文章，才需要出现在「待设置」。 */

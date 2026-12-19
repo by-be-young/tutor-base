@@ -28,3 +28,9 @@ test('旧数据缺题目数时，退回已确认无题的本地记录', () => {
   assert.equal(needsAnswer({ id: 9 }, 0, [9]), false)
   assert.equal(needsAnswer({ id: 9 }, 0, []), true)
 })
+
+test('缺少题数或答案条数异常时，不把未核实的课件标为已完成', () => {
+  assert.equal(needsAnswer({ id: 1 }, 1), true)
+  assert.equal(isAnswerComplete({ id: 1 }, 1), false)
+  assert.equal(needsAnswer({ id: 1, questionCount: 2 }, 3), true)
+})

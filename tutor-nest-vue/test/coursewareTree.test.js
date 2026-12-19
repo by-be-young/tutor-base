@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 
 import {
   articleStatus,
+  buildArticlePicker,
   buildCoursewareTree,
   flattenTree,
   pathSegments
@@ -92,4 +93,13 @@ test('篇目按路径顺序展开为叶子节点', () => {
   assert.equal(files.length, 2)
   assert.deepEqual(files.map(node => node.blogId).sort(), [1, 2])
   assert.ok(files.every(node => node.isFile))
+})
+
+test('批阅和答案目录保留根目录文件及同标题不同 ID 的文章', () => {
+  const nodes = buildArticlePicker('高中英语', [
+    { id: 1, title: '阅读', path: '阅读.md' },
+    { id: 2, title: '阅读', path: '高中英语/复习.md' },
+    { id: 3, title: '复习', path: '' }
+  ])
+  assert.deepEqual(nodes.map(node => node.blogId).sort(), [1, 2, 3])
 })

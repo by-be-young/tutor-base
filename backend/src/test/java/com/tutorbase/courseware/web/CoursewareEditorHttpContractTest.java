@@ -96,6 +96,7 @@ class CoursewareEditorHttpContractTest {
                 .apply(org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity())
                 .build();
         clearStorage();
+        jdbc.update("DELETE FROM public.article_answer_keys");
         jdbc.update("DELETE FROM public.course_copy");
         jdbc.update("DELETE FROM public.course_draft");
         jdbc.update("DELETE FROM public.course_share");
@@ -1197,6 +1198,38 @@ class CoursewareEditorHttpContractTest {
                                         "markdown", "<!-- @layout:Z -->\n# 节\n\n正文\n"))))))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors[0]").value(org.hamcrest.Matchers.containsString("布局 Z")));
+    }
+
+    @Test
+    void answerCountsMatchCurrentSlotsEvenWhenOldKeysAndBlankAutoGradingRemain() throws Exception {
+        Cookie cookie = login(csrf(null), "alpha", "Alpha-password-2026");
+        String csrf = csrf(cookie).csrfToken();
+        mockMvc.perform(post("/api/v1/admin/courseware/releases")
+                        .cookie(cookie).header("X-CSRF-TOKEN", csrf)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "subject", "高中英语",
+                                "articles", List.of(Map.of(
+                                        "articleId", 3, "legacyArticleId", 3,
+                                        "title", "阅读", "series", "高中英语", "logicalPath", "高中英语/阅读.md",
+                                        "markdown", "【题干1】第一题\n【@1】\n【题干3】第三题\n【@3】\n",
+                                        "answers", List.of(
+                                                Map.of("questionId", "1", "answer", "A", "autoGrade", true),
+                                                Map.of("questionId", "3", "answer", "", "autoGrade", false))))))))
+                .andExpect(status().isCreated());
+        jdbc.update("UPDATE public.course_article SET question_count = 0 WHERE article_id = 3");
+        jdbc.update("""
+                INSERT INTO public.article_answer_keys (blog_id, question_id, answer_text, auto_grade)
+                VALUES (3, '1', 'A', true), (3, '2', 'old', false), (3, '3', '　', true)
+                """);
+        mockMvc.perform(get("/api/v1/admin/articles/answer-key-counts").cookie(cookie))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].answerCount").value(1))
+                .andExpect(jsonPath("$[0].questionCount").value(2));
+        jdbc.update("UPDATE public.article_answer_keys SET answer_text = 'B' WHERE blog_id = 3 AND question_id = '3'");
+        mockMvc.perform(get("/api/v1/admin/articles/answer-key-counts").cookie(cookie))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].answerCount").value(2));
     }
 
     @Test

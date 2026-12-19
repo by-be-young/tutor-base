@@ -22,7 +22,8 @@
 | 分级成就 | Java `/api/v1/achievements` | 进行中 | V6 migration、领取幂等、积分原子累加、HTTP contract |
 | 周期/限时任务 | Java `/api/v1/tasks` | 进行中 | 日/周边界、接取截止、过期重接、领取幂等、HTTP contract |
 | 学习状态与保存作答 | Java `/api/v1/articles` | 已接管 | 内容授权、自动批阅与错题收集位于同一 transaction |
-| 参考答案管理 | Java `/api/v1/admin/articles` | 已接管 | 管理员角色、整组保存、输入校验、仅限“我的课件” |
+| 参考答案管理 | Java `/api/v1/admin/articles` | 已接管 | 管理员角色、整组保存、输入校验、仅限“我的课件”、当前题号与有效答案交集、空白及旧题回归 |
+| 作答进度 | Java `/api/v1/articles/study-progress`、`/admin/learners/{id}/study-progress` | 已接管 | 无参考答案与部分答案的提交、待批题数和学科进度，逐题批阅后更新筛选 |
 | 人工批阅 | Java `/api/v1/admin/articles` | 已接管 | 管理员角色、合法结果、错题收集；只处理“我的课件”且学员已授权文章 |
 | 错题本 | Java `/api/v1/wrong-book` | 已接管 | owner 隔离、手动加入、编辑、掌握、删除/复活；重做记录（attempts）持久化，判错累加次数且不覆盖首次作答 |
 | 文章正文与目录 | GitHub Pages 静态文件 | 保留静态 | 明确授权只控制导航/学习数据，不代表正文保密 |

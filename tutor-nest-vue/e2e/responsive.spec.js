@@ -132,6 +132,110 @@ test('教师可切换趋势时段，直达待批题并在手机返回文章列�
   await checkLayout(page, '.switcher__panel')
 })
 
+test('未设答案的 5 题算作 1 篇待批阅，刷新和逐题批阅同步更新目录', async ({ page }) => {
+  await studySession(page, 'teacher')
+  const questions = Array.from({ length: 5 }, (_, i) => ({
+    questionId: String(i + 1), answerText: null,
+    submission: { answerText: 'B', reviewStatus: 'pending' }
+  }))
+  // 列表先加载，学员随后提交。详情应能纠正旧的列表计数。
+  let submitted = false
+  await page.route('**/admin/learners/8/study-progress', route => {
+    const pendingReviews = questions.filter(q => q.submission.reviewStatus === 'pending').length
+    return route.fulfill({ json: submitted ? [{ articleId: 1, totalQuestions: 5, submittedQuestions: 5, pendingReviews }] : [] })
+  })
+  await page.route('**/admin/articles/1/study-state?*', route => route.fulfill({ json: { questions: submitted ? questions : [] } }))
+  await page.route('**/submissions/*/review', route => {
+    const id = route.request().url().split('/').at(-2)
+    questions[Number(id) - 1].submission.reviewStatus = 'reviewed'
+    return route.fulfill({ json: {} })
+  })
+  await page.goto('/#/admin/reviews?studentId=8&articleId=1&filter=pending')
+  const count = page.locator('.review-toolbar .seg__btn').filter({ hasText: '待批阅' }).locator('.seg__count')
+  const badge = page.locator('.review-list .click-file__badge')
+  await expect(page.locator('.review-detail__title')).toBeVisible()
+  await expect(count).toHaveText('0')
+  submitted = true
+  await page.locator('.review-detail__actions').getByRole('button', { name: '刷新' }).click()
+  await expect(page.getByRole('button', { name: /定位待批题/ })).toContainText('5')
+  await expect(count).toHaveText('1')
+  await expect(badge).toHaveText('5 题待批阅')
+  for (let id = 1; id <= 5; id++) {
+    await page.locator('#review-question-' + id).getByRole('button', { name: '正确', exact: true }).click()
+    await expect(count).toHaveText(id === 5 ? '0' : '1')
+    if (id < 5) await expect(badge).toHaveText((5 - id) + ' 题待批阅')
+  }
+  await expect(page.locator('.review-list .click-file')).toHaveCount(0)
+  await expect(page.getByText('暂无待批题')).toBeVisible()
+})
+
+test('读取批阅进度失败时不误报零篇，重试后恢复筛选', async ({ page }) => {
+  await studySession(page, 'teacher')
+  await page.route('**/admin/learners/8/study-progress', route => route.fulfill({ status: 503, json: {} }), { times: 1 })
+  await page.goto('/#/admin/reviews')
+  const pending = page.locator('.review-toolbar .seg__btn').filter({ hasText: '待批阅' })
+  await pending.click()
+  await expect(pending.locator('.seg__count')).toHaveText('—')
+  await page.getByRole('button', { name: '重新加载进度' }).click()
+  await expect(pending.locator('.seg__count')).toHaveText('3')
+  await expect(page.locator('.review-list .click-file')).toHaveCount(3)
+})
+
+test('待设置核对正文，旧题和勾选自动批阅的空答案不算已填', async ({ page }) => {
+  await studySession(page, 'teacher')
+  const articles = [1, 2, 3].map(articleId => ({
+    articleId, title: '讲义' + articleId, subject: '高中英语', logicalPath: '讲义' + articleId + '.md',
+    questionCount: 0, published: true
+  }))
+  const keys = [
+    { questionId: '1', answerText: 'A', autoGrade: true },
+    { questionId: '2', answerText: '旧题', autoGrade: false },
+    { questionId: '3', answerText: '　', autoGrade: true }
+  ]
+  await page.route('**/admin/courseware/articles', route => route.fulfill({ json: articles }))
+  await page.route('**/admin/articles/answer-key-counts', route => route.fulfill({ json: [
+    { articleId: 1, answerCount: 1, questionCount: 2 },
+    { articleId: 2, answerCount: 1, questionCount: 1 },
+    { articleId: 3, answerCount: 0, questionCount: 0 }
+  ] }))
+  await page.route('**/admin/articles/answer-key-counts', route => route.fulfill({ status: 503, json: {} }), { times: 1 })
+  await page.route('**/courseware/articles/9/1/content', route => route.fulfill({ body: '【@1】和【@3】' }))
+  let saved
+  await page.route('**/admin/articles/1/answer-keys', route => {
+    if (route.request().method() === 'PUT') saved = route.request().postDataJSON().items
+    return route.fulfill({ json: saved || keys })
+  })
+  await page.goto('/#/admin/courseware?tab=answers')
+  const filter = label => page.locator('.answer-toolbar .seg__btn').filter({ hasText: label })
+  await page.getByRole('button', { name: '重新加载答案进度' }).click()
+  await expect(filter('待设置')).toContainText('1')
+  await expect(filter('已设置')).toContainText('1')
+  await expect(filter('全部')).toContainText('3')
+  const files = page.locator('.answer-list .click-file')
+  await expect(files).toHaveCount(1)
+  await expect(files).toContainText('讲义1')
+  await expect(files).toContainText('1 题未填')
+  await files.click()
+  await expect(page.locator('.answer-card')).toHaveCount(2)
+  await expect(page.locator('.answer-card').last()).toContainText('#3')
+  const input = page.locator('.answer-card__input').last()
+  const save = page.getByRole('button', { name: '批量保存' })
+  await input.fill('  ')
+  await save.click()
+  await expect(page.getByText('已同步', { exact: true }).first()).toBeVisible()
+  await expect(filter('待设置')).toContainText('1')
+  await input.fill('C')
+  await save.click()
+  await expect(filter('待设置')).toContainText('0')
+  await expect(filter('已设置')).toContainText('2')
+  await expect(files).toHaveCount(0)
+  expect(saved).toContainEqual(keys[1])
+  await filter('已设置').click()
+  await expect(files).toHaveCount(2)
+  await filter('全部').click()
+  await expect(files).toHaveCount(3)
+})
+
 test('先选的文章响应晚到时不会覆盖新文章', async ({ page }) => {
   await studySession(page, 'teacher')
   let resume

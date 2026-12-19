@@ -5,6 +5,7 @@ import java.time.LocalDate;
 import java.util.List;
 
 import com.tutorbase.identity.AccountPrincipal;
+import com.tutorbase.learning.StudyProgressQuery;
 import jakarta.validation.constraints.Positive;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
@@ -167,7 +168,7 @@ public class AdminAnalyticsController {
     record SubjectProgressResponse(String subject, long totalQuestions, long submittedQuestions,
                                    long pendingReviews) {
 
-        static SubjectProgressResponse from(AdminAnalyticsService.SubjectProgress progress) {
+        static SubjectProgressResponse from(StudyProgressQuery.SubjectProgress progress) {
             return new SubjectProgressResponse(
                     progress.subject(),
                     progress.totalQuestions(),

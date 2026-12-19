@@ -574,7 +574,7 @@ paths:
       security: [{ sessionCookie: [] }]
       responses:
         '200':
-          description: 只包含当前学习者获授权且已配置题目的文章。
+          description: 只包含当前学习者已获授权且存在参考答案记录或本人作答的文章。
           content:
             application/json:
               schema:
@@ -642,11 +642,11 @@ paths:
     get:
       operationId: listAnswerKeyCounts
       summary: 列出每篇文章已填写的答案题数
-      description: 只统计答案非空或开启自动批阅的题；用于区分未设置、部分设置与全部设置。
+      description: 按已发布正文的题号统计非空答案。空白答案即使已开启自动批阅也不计入，旧题答案不抵扣当前题目。
       security: [{ sessionCookie: [] }]
       responses:
         '200':
-          description: 已填写答案的文章与题数。
+          description: 当前教师的已发布课件题数和有效答案数，兼容旧目录中的可见答案记录。
           content:
             application/json:
               schema:
@@ -717,7 +717,7 @@ paths:
     get:
       operationId: getAdministratorLearnerStudyProgress
       summary: 获取指定学习者各文章的批阅进度
-      description: 只返回该学习者已获内容授权的文章进度。
+      description: 只返回该学习者已获授权且教师可见的文章进度。未设置参考答案的作答也计入提交与待批阅统计。
       security: [{ sessionCookie: [] }]
       parameters:
         - name: learnerId
@@ -3703,6 +3703,7 @@ components:
           type: boolean
           description: 是否为当期 UP 卡（只有稀有卡可能为 true）。
     ArticleProgress:
+      description: 按文章合并参考答案和当前学习者作答的题号，同一题只计一次。未提交且未配置参考答案的题号需从课件正文获取。
       type: object
       additionalProperties: false
       required: [articleId, totalQuestions, submittedQuestions, pendingReviews]
@@ -3770,7 +3771,11 @@ components:
         answerCount:
           type: integer
           minimum: 0
-          description: 答案非空或已开启自动批阅的题数。
+          description: 已填写非空答案的题数。
+        questionCount:
+          type: [integer, 'null']
+          minimum: 0
+          description: 当前发布正文的题号去重数。旧目录没有可读正文时为 null。
     ReplaceAnswerKeysRequest:
       type: object
       additionalProperties: false

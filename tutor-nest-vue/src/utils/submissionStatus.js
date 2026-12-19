@@ -1,6 +1,6 @@
 // src/utils/submissionStatus.js
 // 系统内统一的「提交状态」口径：课件只要有题目就参与筛选，交了一部分也算未交齐。
-// 题目总数优先取课件清单的 questionCount（来自正文占位符），老师还没设答案时
+// 题目总数优先取课件清单的 questionCount（来自正文占位符），没有参考答案也没有作答时
 // 后端 progress 不会返回该课件，此时按「一题未交」处理。
 // 教师端批阅中心与学生端课件地图/首页都从这里取判断，避免两边规则再次分叉。
 
@@ -25,7 +25,7 @@ export function buildProgressMap(rows) {
   return map
 }
 
-/** 课件题目总数：优先清单里的 questionCount，缺字段时退回答案行数。 */
+/** 课件题目总数：优先清单里的 questionCount，缺字段时退回已知题号数。 */
 export function questionCountOf(article, progress) {
   const manifestCount = finiteNumber(article?.questionCount)
   if (manifestCount !== null) return Math.max(0, manifestCount)
