@@ -447,3 +447,105 @@ test('新建课件先提示发布，校验重名后带目录进入编辑器', as
     subject: '高中化学', title: '期末复习', logicalPath: '高中化学/期末复习.md'
   })])
 })
+
+async function permissionSession(page) {
+  await studySession(page, 'teacher')
+  const articles = [
+    ['阅读', '英语/训练/基础.md'], ['阅读', '英语/训练/进阶.md'],
+    ['根目录讲义', '单篇.md'], ['长标题' + 'Learning'.repeat(18), '英语/训练/周末/写作/第1期/练习/挑战/题目.md'],
+    ['代数', '数学/代数.md'], ['未开通科目', '化学/实验.md']
+  ].map(([title, logicalPath], index) => ({
+    articleId: index + 1, title, logicalPath, published: true,
+    subject: ['数学', '化学'][index - 4] || '英语'
+  }))
+  const learners = [
+    { learnerId: 8, username: '林晓', contentGrantArticleIds: [1, 3], enrolledSubjects: ['英语'] },
+    { learnerId: 9, username: '周同学', contentGrantArticleIds: [], enrolledSubjects: ['数学'] },
+    { learnerId: 10, username: '未选科', contentGrantArticleIds: [], enrolledSubjects: [] },
+    { learnerId: 11, username: '其他班', contentGrantArticleIds: [], enrolledSubjects: ['英语'], claimedByAccountId: 77 }
+  ].map(item => ({ claimedByAccountId: 9, claimedByUsername: '陈老师', ...item }))
+  await page.route('**/admin/courseware/articles', route => route.fulfill({ json: articles }))
+  await page.route('**/admin/learners?*', route => route.fulfill({ json: { items: learners } }))
+  await page.goto('/#/admin/learners?tab=permission')
+  return async name => {
+    await page.getByRole('button', { name: '切换学员' }).click()
+    await page.getByRole('option').filter({ hasText: name }).click()
+  }
+}
+
+test('权限管理按学员隔离课程和撤销记录，保留同名篇和根目录课件', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 750 })
+  const select = await permissionSession(page)
+  await select('林晓')
+  const rows = page.locator('.perm-file')
+  await expect(rows).toHaveCount(4)
+  await expect(rows.filter({ hasText: '阅读' })).toHaveCount(2)
+  await expect(rows.filter({ hasText: '根目录讲义' })).toHaveCount(1)
+  await expect(page.locator('.perm-folder__head input').first()).toHaveJSProperty('indeterminate', true)
+  await checkLayout(page, '.perm-panel')
+  await page.getByRole('button', { name: '全部收起' }).click()
+  await expect(rows).toHaveCount(1)
+  await page.getByRole('searchbox', { name: '搜索标题或路径' }).fill('进阶')
+  await expect(rows).toHaveCount(1)
+  await page.locator('.perm-bulk input').check()
+  await expect(page.locator('.grants__progress')).toContainText('3 / 4')
+  await checkLayout(page, '.perm-footer')
+  await page.setViewportSize({ width: 320, height: 568 })
+  await select('周同学')
+  await expect(page.getByLabel('选择在学科目')).toHaveValue('数学')
+  await expect(page.locator('.grants__progress')).toContainText('0 / 1')
+  await expect(rows).toHaveCount(1)
+  await expect(rows).toContainText('代数')
+  await expect(page.locator('.perm-footer')).toBeHidden()
+  await page.getByRole('checkbox', { name: '授权 代数' }).check()
+  await select('林晓')
+  await expect(page.locator('.grants__progress')).toContainText('3 / 4')
+  await page.getByRole('button', { name: '撤销', exact: true }).click()
+  await expect(page.locator('.grants__progress')).toContainText('2 / 4')
+  await expect(page.locator('.perm-footer')).toBeHidden()
+  await select('周同学')
+  await expect(page.locator('.grants__progress')).toContainText('1 / 1')
+  await select('其他班')
+  await expect(page.getByText('该学员由其他管理员认领')).toBeVisible()
+  await expect(rows).toHaveCount(0)
+  await select('未选科')
+  await page.getByRole('button', { name: '前往学员科目' }).click()
+  await expect(page.locator('#admin-tab-subjects')).toBeVisible()
+})
+
+test('权限管理搜索叠加授权状态，批量只改匹配项，保存失败可以重试', async ({ page }) => {
+  const select = await permissionSession(page)
+  await select('林晓')
+  const requests = []
+  await page.route('**/admin/learners/8/content-grants', route => {
+    const body = route.request().postDataJSON()
+    requests.push(body)
+    if (requests.length === 1) return route.fulfill({ status: 503, json: {} })
+    return route.fulfill({ json: { contentGrantArticleIds: body.articleIds, enrolledSubjects: body.enrolledSubjects } })
+  })
+  const filter = name => page.locator('.perm-toolbar .seg__btn').filter({ hasText: name })
+  const search = page.getByRole('searchbox', { name: '搜索标题或路径' })
+  await search.fill('阅读')
+  await expect(filter('全部')).toContainText('2')
+  await expect(filter('未授权')).toContainText('1')
+  await filter('未授权').click()
+  await page.locator('.perm-all input').first().click()
+  await expect(filter('未授权')).toContainText('0')
+  await expect(page.locator('.perm-file')).toHaveCount(0)
+  await filter('已授权').click()
+  await expect(page.locator('.perm-file')).toHaveCount(2)
+  await search.fill('基础')
+  await page.locator('.perm-bulk input').click()
+  await expect(page.locator('.grants__progress')).toContainText('2 / 4')
+  const save = page.getByRole('button', { name: '保存授权' })
+  await save.click()
+  await expect.poll(() => requests.length).toBe(1)
+  await expect(save).toBeEnabled()
+  await save.click()
+  await expect(page.locator('.perm-footer')).toBeHidden()
+  expect(requests).toHaveLength(2)
+  expect(requests[0]).toEqual(requests[1])
+  expect(requests[1]).toEqual({
+    articleIds: [3, 2], enrolledSubjects: ['英语'], removedArticleIds: [1], removedSubjects: []
+  })
+})

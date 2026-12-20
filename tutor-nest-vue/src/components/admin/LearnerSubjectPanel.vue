@@ -52,7 +52,7 @@
                 <div class="subject-grid" role="group" aria-label="学员科目设定">
                     <button v-for="item in subjectCards" :key="item.subject" type="button" class="subject-card"
                         :class="[`is-tone-${item.tone}`, { 'is-enrolled': item.enrolled }]"
-                        :aria-pressed="item.enrolled"
+                        :aria-pressed="item.enrolled" :disabled="saving"
                         :aria-label="`${item.enrolled ? '取消' : '开通'} ${item.subject} 科目`"
                         @click="toggleSubject(item.subject)">
                         <span class="subject-card__mark" aria-hidden="true">

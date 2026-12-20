@@ -157,3 +157,43 @@ test('adminStore stops at the first failed learner and keeps remaining dirty fla
     learnerGateway.replaceContentGrants = original
   }
 })
+
+test('bulk grants undo together, preserve pending removals and stay isolated by learner', () => {
+  const store = freshStore()
+  store.currentStudent.permissions = [1, 2, 9]
+  store.updateManyPermissions([1, 2, '2'], false, '英语')
+  store.updateManyPermissions([2, 3], true, '英语')
+  assert.deepEqual(store.currentStudent.removedArticleIds, [1])
+  store.selectStudent(2)
+  assert.equal(store.canUndoGrant, false)
+  store.updateManyPermissions([8], true, '数学')
+  store.selectStudent(1)
+  assert.equal(store.undoGrant(), '英语')
+  assert.deepEqual(store.currentPermissions, [9])
+  assert.deepEqual(store.currentStudent.removedArticleIds, [1, 2])
+  assert.equal(store.permissionDirty, true)
+  store.undoGrant()
+  assert.deepEqual(store.currentPermissions, [1, 2, 9])
+  assert.deepEqual(store.currentStudent.removedArticleIds, [])
+  assert.deepEqual(store.dirtyStudentIds, [2])
+  assert.equal(store.canUndoGrant, false)
+  store.selectStudent(2)
+  assert.equal(store.undoGrant(), '数学')
+  assert.equal(store.hasAnyUnsavedChanges, false)
+})
+
+test('undo cannot restore revoked subjects, no-op grants do not add a step', () => {
+  const store = freshStore()
+  store.currentStudent.subjects = ['数学', '英语']
+  store.updateManyPermissions([3, 4], true, '数学')
+  store.toggleSubject('数学', false, [3, 4])
+  assert.equal(store.canUndoGrant, false)
+  store.updateManyPermissions([6], true, '英语')
+  store.updateManyPermissions([6], true, '英语')
+  store.undoGrant()
+  assert.deepEqual(store.currentPermissions, [])
+  assert.deepEqual(store.currentStudent.removedArticleIds, [3, 4])
+  assert.deepEqual(store.currentStudent.removedSubjects, ['数学'])
+  assert.equal(store.canUndoGrant, false)
+  assert.equal(store.permissionDirty, true)
+})

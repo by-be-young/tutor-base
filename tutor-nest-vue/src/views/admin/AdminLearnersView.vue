@@ -1,6 +1,6 @@
 <!-- src/views/admin/AdminLearnersView.vue -->
 <template>
-  <div class="admin-page">
+  <div class="admin-page" :class="{ 'is-permissions': activeTab === 'permission' }">
     <section v-if="activeTab !== 'applications'" class="panel admin-topbar">
       <div class="admin-topbar__meta">
         <StudentSwitcher class="admin-switcher" @select="handleSelectStudent" />
@@ -64,7 +64,7 @@
         :dirty="permissionDirty" :saving="savingPermissions" @permission-change="onPermissionChange"
         @save-permissions="savePermissions" />
       <AdminTeacherApplicationsView v-else-if="activeTab === 'applications'" />
-      <PermissionPanel v-else :students="students" :selected-student-id="selectedStudentId"
+      <PermissionPanel v-else :selected-student-id="selectedStudentId" @subjects="switchTab('subjects')"
         :blog-data="blogData" :all-subjects="allSubjects" :dirty="permissionDirty"
         :saving="savingPermissions" @permission-change="onPermissionChange" @save-permissions="savePermissions" />
     </section>
@@ -332,5 +332,24 @@ onMounted(loadWorkspace)
 }
 @media (max-width: 420px) {
   .admin-tabs .seg__btn i { display: none; }
+}
+/* 权限页顶部只保留一处学员身份和一个切换入口。 */
+.is-permissions .admin-current { display: none; }
+.is-permissions .admin-topbar {
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+  border: 0;
+  z-index: 5;
+}
+.is-permissions .admin-switcher { max-width: none; }
+@media (min-width: 901px) {
+  .is-permissions {
+    display: grid;
+    grid-template-columns: minmax(270px, 340px) minmax(0, 1fr);
+    align-items: center;
+  }
+  .is-permissions .admin-tabs { justify-self: start; }
+  .is-permissions .admin-panel { grid-column: 1 / -1; }
 }
 </style>

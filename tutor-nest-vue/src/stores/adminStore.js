@@ -67,6 +67,10 @@ export const useAdminStore = defineStore('admin', () => {
   const currentStudentId = ref(null)
   // 以学员 id 记录尚未保存的权限改动；切换学员不会丢失脏标记。
   const dirtyStudentIds = ref([])
+  // 一次批量操作只记录一步。按学员隔离，保存或调整科目后不再回放旧的文章范围。
+  const grantHistory = ref(new Map())
+  const canUndoGrant = computed(() =>
+    Boolean(grantHistory.value.get(studentKey(currentStudentId.value))?.length))
 
   const currentStudent = computed(() => {
     const key = studentKey(currentStudentId.value)
@@ -92,6 +96,7 @@ export const useAdminStore = defineStore('admin', () => {
 
   function clearDirty(studentId) {
     const key = studentKey(studentId)
+    grantHistory.value.delete(key)
     dirtyStudentIds.value = dirtyStudentIds.value.filter(id => studentKey(id) !== key)
   }
 
@@ -217,27 +222,52 @@ export const useAdminStore = defineStore('admin', () => {
   }
 
   function updatePermissions(blogId, checked) {
+    updateManyPermissions([blogId], checked)
+  }
+
+  function updateManyPermissions(blogIds, checked, subject = '') {
     const student = currentStudent.value
     if (!student) return
-
-    const permissions = [...student.permissions]
-    const removed = new Set(student.removedArticleIds || [])
-    const numericId = Number(blogId)
-    if (!Number.isFinite(numericId)) return
-
-    if (checked) {
-      if (!permissions.includes(numericId)) permissions.push(numericId)
-      removed.delete(numericId)
-    } else {
-      const index = permissions.indexOf(numericId)
-      if (index > -1) permissions.splice(index, 1)
-      // 记录“显式移除”，保存时随请求下发；否则后端增量合并会把它当成保留项。
-      removed.add(numericId)
+    const permissions = new Set(student.permissions.map(Number))
+    const removed = new Set((student.removedArticleIds || []).map(Number))
+    let changed = false
+    for (const id of blogIds.map(Number)) {
+      if (!Number.isSafeInteger(id) || id <= 0 || permissions.has(id) === checked) continue
+      changed = true
+      if (checked) {
+        permissions.add(id)
+        removed.delete(id)
+      } else {
+        permissions.delete(id)
+        // 后端按增量合并，撤回必须显式提交编号。
+        removed.add(id)
+      }
     }
-
-    student.permissions = permissions
+    if (!changed) return
+    const key = studentKey(student.id)
+    const history = grantHistory.value.get(key) || []
+    history.push({
+      subject,
+      permissions: [...student.permissions],
+      removed: [...(student.removedArticleIds || [])],
+      dirty: hasUnsavedChanges(student.id)
+    })
+    if (history.length > 20) history.shift()
+    grantHistory.value.set(key, history)
+    student.permissions = [...permissions]
     student.removedArticleIds = [...removed]
     markDirty(student.id)
+  }
+
+  function undoGrant() {
+    const student = currentStudent.value
+    if (!student) return
+    const step = grantHistory.value.get(studentKey(student.id))?.pop()
+    if (!step) return
+    student.permissions = step.permissions
+    student.removedArticleIds = step.removed
+    if (!step.dirty) clearDirty(student.id)
+    return step.subject
   }
 
   function toggleSubject(subject, enrolled, removeArticleIds = []) {
@@ -245,6 +275,7 @@ export const useAdminStore = defineStore('admin', () => {
     if (!student) return
     const normalized = typeof subject === 'string' ? subject.trim() : ''
     if (!normalized) return
+    grantHistory.value.delete(studentKey(student.id))
 
     const subjects = [...(student.subjects || [])]
     const removedSubjects = new Set(student.removedSubjects || [])
@@ -347,6 +378,9 @@ export const useAdminStore = defineStore('admin', () => {
     releaseStudent,
     deleteStudent,
     updatePermissions,
+    updateManyPermissions,
+    canUndoGrant,
+    undoGrant,
     toggleSubject,
     savePermissions,
     saveStudentPermissions,
