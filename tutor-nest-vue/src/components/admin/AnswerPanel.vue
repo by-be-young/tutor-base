@@ -1,6 +1,6 @@
 <!-- src/components/admin/AnswerPanel.vue -->
 <template>
-    <div class="panel answer-panel">
+    <div class="panel answer-panel" :class="{ 'has-detail': detail && selectedArticle }">
         <div class="panel-body answer-body">
             <div v-if="coursewareStatus === 'loading'" class="answer-skeletons" aria-hidden="true">
                 <div class="skeleton answer-skeleton"></div>
@@ -19,6 +19,8 @@
                 title="你还没有可见课件" />
 
             <template v-else>
+                <button v-if="selectedArticle && dirty" type="button" class="answer-resume btn btn--soft btn--sm"
+                    @click="showDetail">继续编辑 · {{ selectedArticle.title }}</button>
                 <div class="answer-subjects" role="group" aria-label="学科筛选">
                     <button v-for="item in subjectStats" :key="item.subject" type="button" class="answer-subject"
                         :class="[`is-tone-${item.tone}`, { 'is-active': currentSubject === item.subject }]"
@@ -45,7 +47,7 @@
                 </div>
 
                 <div class="answer-layout">
-                    <section class="answer-list" aria-label="答案设置文章列表">
+                    <section ref="list" tabindex="-1" class="answer-list" @click.capture="rememberFile" aria-label="答案设置文章列表">
                         <div v-if="loadingKeys" class="answer-skeletons" aria-hidden="true">
                             <div class="skeleton answer-skeleton"></div>
                             <div class="skeleton answer-skeleton"></div>
@@ -71,6 +73,9 @@
                     </section>
 
                     <section v-if="selectedArticle || (!loadingKeys && !keysError && filteredArticles.length > 0)" class="answer-editor" aria-live="polite">
+                        <button ref="back" type="button" class="answer-back btn btn--soft btn--sm" @click="returnToList">
+                            <i class="fas fa-arrow-left" aria-hidden="true"></i>返回列表
+                        </button>
                         <EmptyState v-if="!selectedArticle" icon="fas fa-pen-to-square"
                             title="选择一篇文章开始设置答案"
                             text="从文章列表选择后，这里会出现题目与答案编辑区。" />
@@ -196,8 +201,8 @@
 </template>
 
 <script setup>
-import { ref, computed, watch, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
+import { ref, computed, watch, onMounted, nextTick } from 'vue'
+import { useRouter, onBeforeRouteLeave } from 'vue-router'
 import { useArticleStore } from '@/stores/blogStore'
 import { useCoursewareStore } from '@/stores/coursewareStore'
 import { loadArticleMarkdown } from '@/utils/articleContent'
@@ -352,10 +357,46 @@ function rememberProgress(articleId, rows) {
     })
 }
 
+const detail = ref(false)
+const list = ref(null)
+const back = ref(null)
+let lastFile = null
+
+function canLeave() {
+    return !saving.value && (!dirty.value || window.confirm('当前讲义的答案还没有保存，确定放弃修改吗？'))
+}
+onBeforeRouteLeave(canLeave)
+
+// 触屏浏览器点击按钮时不一定移动焦点，直接记录触发入口。
+function rememberFile(event) {
+    lastFile = event.target.closest('.click-file') || lastFile
+}
+
+async function showDetail() {
+    detail.value = true
+    await nextTick()
+    if (!back.value?.offsetWidth) return
+    back.value.focus({ preventScroll: true })
+    back.value.scrollIntoView({ block: 'start', behavior: 'instant' })
+}
+
+async function returnToList() {
+    detail.value = false
+    await nextTick()
+    const target = lastFile?.isConnected ? lastFile : list.value
+    target?.focus({ preventScroll: true })
+    target?.scrollIntoView({ block: 'center', behavior: 'instant' })
+}
+
 async function openArticle(blogId) {
     const blog = scopedArticles.value.find(item => Number(item.id) === Number(blogId))
     if (!blog) return
-
+    if (selectedArticle.value && Number(selectedArticle.value.id) === Number(blogId) && !selectedArticle.value.error) {
+        showDetail()
+        return
+    }
+    if (!canLeave()) return
+    showDetail()
     selectedArticle.value = { ...blog, questions: [], loading: true, error: '', noQuestions: false }
     const request = selectedArticle.value
     snapshot.value = ''
@@ -402,10 +443,7 @@ function openOriginal() {
 }
 
 function selectSubject(subject) {
-    if (currentSubject.value === subject) {
-        currentSubject.value = subject
-        return
-    }
+    if (currentSubject.value === subject || !canLeave()) return
     currentSubject.value = subject
     keyword.value = ''
     selectedArticle.value = null
@@ -471,9 +509,9 @@ watch(subjectStats, (stats) => {
 }, { immediate: true })
 
 // 已选文章不在当前课件范围时关闭编辑器
-watch(scopedArticles, (articles) => {
+watch([scopedArticles, () => articleStore.isLoading], ([articles, loading]) => {
     const article = selectedArticle.value
-    if (!article) return
+    if (!article || loading || articleStore.error) return
     if (!articles.some(blog => Number(blog.id) === Number(article.id))) {
         selectedArticle.value = null
         snapshot.value = ''
@@ -831,8 +869,11 @@ onMounted(() => {
     .answer-subject {
         width: 100%;
         min-width: 0;
-        height: 38px;
-        padding: 0 7px;
+        min-height: 40px;
+        height: auto;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        padding: 5px 7px;
         justify-content: center;
         gap: 6px;
         font-size: 0.76rem;
@@ -943,7 +984,7 @@ onMounted(() => {
 }
 
 .answer-card__index {
-    color: var(--tone-color);
+    color: var(--ink);
 }
 
 .answer-card .tag {
@@ -989,5 +1030,52 @@ onMounted(() => {
 
 .answer-search .input::-webkit-search-cancel-button {
     filter: none;
+}
+.answer-back, .answer-resume { display: none; }
+@media (max-width: 1024px) {
+    .answer-panel { overflow: visible; }
+    .answer-panel:not(.has-detail) .answer-editor,
+    .has-detail .answer-subjects,
+    .has-detail .answer-toolbar,
+    .has-detail .answer-list { display: none; }
+    .answer-panel:not(.has-detail) .answer-resume,
+    .has-detail .answer-back {
+        display: inline-flex;
+        align-self: flex-start;
+        scroll-margin-top: 90px;
+        max-width: 100%;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+    .has-detail .answer-editor { min-width: 0; overflow-wrap: anywhere; }
+    .answer-editor__footer {
+        position: sticky;
+        bottom: 8px;
+        background: var(--paper-0);
+        padding-block: 9px;
+        z-index: 2;
+    }
+    .answer-card__input { scroll-margin-bottom: 165px; font-size: 16px; }
+}
+@media (max-width: 900px) {
+    .answer-editor__footer { bottom: calc(var(--dock-h) + 18px + env(safe-area-inset-bottom)); }
+}
+@media (max-width: 760px) {
+    .has-detail .answer-body { padding: 8px; }
+    .answer-editor__state .text-sm { display: none; }
+    .answer-editor__footer { gap: 4px; }
+    .answer-editor__actions { width: auto; }
+    .answer-editor__actions .btn { padding-inline: 12px; font-size: 13px; }
+    .answer-editor__state .chip { padding-inline: 7px; font-size: 11px; }
+}
+@media (max-width: 1024px) {
+    .answer-editor__head-actions > .chip { display: none; }
+    .answer-search .input { font-size: 16px; }
+    .answer-editor__title, .answer-editor__meta .chip { white-space: normal; overflow-wrap: anywhere; }
+    .answer-editor__footer { border-bottom: 1px solid var(--line); }
+}
+@media (max-height: 620px) {
+    .answer-editor__footer { position: static; }
+    .answer-editor__head-actions > .chip { display: inline-flex; }
 }
 </style>

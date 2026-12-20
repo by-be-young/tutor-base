@@ -305,3 +305,145 @@ for (const [role, routes] of Object.entries(workspaces)) {
     }
   })
 }
+
+test('课件目录穿透搜索、切换学科和页签、在空目录下新建及移动', async ({ page }) => {
+  await studySession(page, 'teacher')
+  const nested = '高中英语/精读/第一周/周末/选读/加练'
+  const title = '题型' + 'Reading'.repeat(12)
+  const folders = ['高中英语/空目录']
+  const articles = [
+    { articleId: 1, title, subject: '高中英语', logicalPath: nested + '/练习.md', published: true },
+    { articleId: 2, title: '函数', subject: '数学', logicalPath: '数学/函数.md', published: true }
+  ]
+  await page.route('**/admin/courseware/articles', route => route.fulfill({ json: articles }))
+  await page.route('**/admin/courseware/folders', route => {
+    if (route.request().method() === 'POST') folders.push(route.request().postDataJSON().path)
+    return route.fulfill({ json: folders })
+  })
+  await page.route('**/admin/courseware/articles/1/move', route => {
+    articles[0].logicalPath = route.request().postDataJSON().newLogicalPath
+    return route.fulfill({ json: {} })
+  })
+  await page.goto('/#/admin/courseware')
+  const search = page.getByRole('searchbox', { name: '搜索课件标题或路径' })
+  const file = page.locator('.entry__name').filter({ hasText: title })
+  const button = name => page.getByRole('button', { name, exact: true })
+  await expect(page.locator('.entry').first()).toBeVisible()
+  await expect(file).toHaveCount(0)
+  await search.fill('第一周')
+  await expect(file).toBeVisible()
+  await checkLayout(page, '.entry')
+  await page.getByRole('tab', { name: '设置答案' }).click()
+  await page.getByRole('tab', { name: '课件目录' }).click()
+  await expect(search).toHaveValue('第一周')
+  await button('清空搜索').click()
+  await expect(file).toHaveCount(0)
+  await button('全部展开').click()
+  await expect(file).toBeVisible()
+  await checkLayout(page, '.entry')
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.getByLabel('选择学科').selectOption('数学')
+  await expect(file).toHaveCount(0)
+  await page.getByLabel('选择学科').selectOption('高中英语')
+  await expect(file).toBeVisible()
+  await button('在 高中英语/空目录 新建目录').click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('textbox').fill('../')
+  await button('创建目录').click()
+  await expect(dialog.getByRole('alert')).toBeVisible()
+  await dialog.getByRole('textbox').fill('补充')
+  await button('创建目录').click()
+  await expect(button('在 高中英语/空目录/补充 新建课件')).toBeVisible()
+  await button('在 高中英语/空目录/补充 新建课件').click()
+  await expect(dialog).toContainText('立即发布')
+  await checkLayout(page, 'dialog')
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+  await button('更多操作 ' + title).click()
+  await button('删除课件').click()
+  await checkLayout(page, 'dialog')
+  await button('取消').click()
+  await button('更多操作 ' + title).click()
+  await button('移动或重命名').click()
+  await dialog.getByRole('combobox').selectOption('高中英语/空目录/补充')
+  await expect(dialog.getByRole('textbox')).toHaveValue('高中英语/空目录/补充/练习.md')
+  await button('确认移动').click()
+  await expect(dialog).toBeHidden()
+  await search.fill('补充/练习')
+  await expect(file).toBeVisible()
+  await button('编辑 ' + title).click()
+  await expect(page).toHaveURL(/admin\/editor\?articleId=1/)
+})
+
+test('手机设置答案返回列表和切页保留未保存内容', async ({ page }) => {
+  await studySession(page, 'teacher')
+  await page.setViewportSize({ width: 375, height: 750 })
+  const articles = Array.from({ length: 45 }, (_, i) => ({
+    articleId: i + 1, title: '讲义' + (i + 1), subject: '高中英语',
+    logicalPath: '高中英语/讲义' + (i + 1) + '.md', questionCount: 2, published: true
+  }))
+  await page.route('**/admin/courseware/articles', route => route.fulfill({ json: articles }))
+  await page.route('**/admin/articles/answer-key-counts', route => route.fulfill({
+    json: articles.map(({ articleId }) => ({ articleId, answerCount: 0, questionCount: 2 }))
+  }))
+  await page.route('**/content', route => route.fulfill({ body: '【@1】和【@3】' }))
+  await page.goto('/#/admin/courseware?tab=answers')
+  const last = page.locator('.answer-list .click-file').last()
+  await last.click()
+  await expect(page.locator('.answer-back')).toBeInViewport()
+  const input = page.locator('.answer-card__input').first()
+  await input.fill('C')
+  await expect(last).toBeHidden()
+  await checkLayout(page, '.answer-card')
+  await page.setViewportSize({ width: 375, height: 750 })
+  await page.getByRole('button', { name: '返回列表' }).click()
+  await expect(last).toBeInViewport()
+  await expect(last).toBeFocused()
+  await page.getByRole('tab', { name: '课件目录' }).click()
+  await page.getByRole('tab', { name: '设置答案' }).click()
+  await page.getByRole('button', { name: /继续编辑/ }).click()
+  await expect(input).toHaveValue('C')
+})
+
+test('课件获取和更新入口直达共享，长路径可在手机改名', async ({ page }) => {
+  await studySession(page, 'teacher')
+  await page.route('**/admin/courseware/overview', route => route.fulfill({ json: { acquiredCount: 1, pendingUpdates: 1 } }))
+  await page.route('**/admin/courseware/copies', route => route.fulfill({ json: [{
+    copyId: 3, title: '阅读'.repeat(15), sourceTeacherName: '林老师',
+    sourceLogicalPath: 'Reading'.repeat(20), localLogicalPath: '课件/语法/训练.md'
+  }] }))
+  await page.goto('/#/admin/courseware')
+  await page.getByRole('button', { name: /我的获取/ }).click()
+  await page.getByRole('button', { name: '改名' }).click()
+  await checkLayout(page, '.sharing__table')
+  await page.getByRole('button', { name: '取消' }).click()
+  await page.getByRole('tab', { name: '课件目录' }).click()
+  await page.getByRole('button', { name: '1 篇有更新' }).click()
+  await expect(page.getByRole('heading', { name: /更新汇总/ })).toBeVisible()
+})
+
+test('新建课件先提示发布，校验重名后带目录进入编辑器', async ({ page }) => {
+  await studySession(page, 'teacher')
+  await page.setViewportSize({ width: 320, height: 568 })
+  const requests = []
+  await page.route('**/admin/courseware/articles', route => {
+    if (route.request().method() !== 'POST') return route.fallback()
+    requests.push(route.request().postDataJSON())
+    return route.fulfill({ json: { articleId: 1 } })
+  })
+  await page.goto('/#/admin/courseware')
+  await page.getByRole('button', { name: '新建课件', exact: true }).click()
+  const dialog = page.getByRole('dialog')
+  const input = dialog.getByRole('textbox')
+  await expect(dialog).toContainText('立即发布')
+  await input.fill('元素周期律.md')
+  await input.press('Enter')
+  await expect(dialog.getByRole('alert')).toContainText('同名')
+  expect(requests).toHaveLength(0)
+  await input.fill('期末复习.md')
+  await dialog.getByRole('button', { name: '创建并发布' }).click()
+  await expect(page).toHaveURL(/admin\/editor\?articleId=1/)
+  expect(requests).toEqual([expect.objectContaining({
+    subject: '高中化学', title: '期末复习', logicalPath: '高中化学/期末复习.md'
+  })])
+})

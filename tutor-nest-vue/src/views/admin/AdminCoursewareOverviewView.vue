@@ -1,38 +1,26 @@
 <!-- src/views/admin/AdminCoursewareOverviewView.vue -->
 <template>
   <div class="overview">
-    <!-- 课件页合并了原来的「设置答案」与「共享」页：三个标签共用顶部概览 -->
     <div class="seg overview__tabs" role="tablist" aria-label="课件工作区">
       <button v-for="tab in tabs" :key="tab.id" type="button" role="tab" class="seg__btn"
         :class="{ 'is-active': activeTab === tab.id }" :aria-selected="activeTab === tab.id"
         :aria-controls="`courseware-tab-${tab.id}`" @click="switchTab(tab.id)">
         <i :class="tab.icon" aria-hidden="true"></i>
         <span>{{ tab.label }}</span>
+        <span v-if="tab.id === 'sharing' && data.pendingUpdates" class="seg__count"
+          :aria-label="data.pendingUpdates + ' 篇有更新'">{{ data.pendingUpdates }}</span>
       </button>
     </div>
 
-    <template v-if="activeTab === 'tree'">
-      <div class="stat-grid">
-        <div class="stat-card">
-          <span class="stat-label">科目</span>
-          <span class="stat-value">{{ subjects.length }}</span>
-        </div>
-        <div class="stat-card stat-card--cyan">
-          <span class="stat-label">获取的课件</span>
-          <span class="stat-value">{{ data.acquiredCount }}</span>
-        </div>
-        <div class="stat-card" :class="{ 'stat-card--coral': data.pendingUpdates > 0 }">
-          <span class="stat-label">有更新</span>
-          <span class="stat-value">{{ data.pendingUpdates }}</span>
-        </div>
-      </div>
-
-      <section class="panel panel--pad overview__storage">
-        <header class="panel-head overview__head">
-          <h2 class="panel-title">存储空间</h2>
+    <CoursewareDirectory v-show="activeTab === 'tree'" id="courseware-tab-tree" role="tabpanel"
+      :subjects="subjects" :loading="loading" :failed="failed" :acquired="data.acquiredCount"
+      :updates="data.pendingUpdates" @sharing="openSharing" @reload="reload">
+      <section class="overview__storage">
+        <header class="overview__head">
+          <h2 class="storage-title">存储空间</h2>
           <span class="chip" :class="usageChipClass">{{ usageLabel }}</span>
         </header>
-        <div class="panel-body overview__usage">
+        <div class="overview__usage">
           <div class="progress" :class="usageProgressClass" role="img"
             :aria-label="`已用 ${formatBytes(usage.totalBytes)}，配额 ${quotaText}`">
             <span class="progress__bar" :style="{ width: usageWidth }"></span>
@@ -41,139 +29,27 @@
             <strong>{{ formatBytes(usage.totalBytes) }}</strong>
             <span class="text-muted"> / {{ quotaText }}</span>
             <span v-if="usage.orphanCount" class="text-dim">
-              · 其中 {{ usage.orphanCount }} 个孤儿文件（{{ formatBytes(usage.orphanBytes) }}）可回收
+              · 其中 {{ usage.orphanCount }} 个未引用文件（{{ formatBytes(usage.orphanBytes) }}）可回收
             </span>
           </p>
         </div>
       </section>
+    </CoursewareDirectory>
 
-      <div v-if="loading" class="empty" role="status">
-        <span class="spinner" aria-hidden="true"></span>
-        <p class="empty__text">正在加载课件概览…</p>
-      </div>
-
-      <div v-else-if="!subjects.length" class="empty">
-        <i class="fas fa-folder-open empty__icon" aria-hidden="true"></i>
-        <p class="empty__title">还没有任何科目</p>
-      </div>
-
-      <div v-else class="overview__workspace">
-        <section class="panel panel--pad overview__tree">
-          <header class="panel-head overview__tree-head">
-            <h2 class="panel-title">课件目录</h2>
-            <div class="overview__tree-actions">
-              <button type="button" class="btn btn--ghost btn--sm" @click="toggleAll">
-                {{ expanded ? '全部收起' : '全部展开' }}
-              </button>
-            </div>
-          </header>
-          <div class="panel-body overview__subjects">
-            <section v-for="(item, index) in subjects" :key="item.subject" class="overview__subject">
-              <!-- 科目目录直接复用站内的文件夹树（与学员端知识地图同一套 FolderNode/FileNode），
-                   层级按 logicalPath 还原，可以一层层展开到具体讲义。 -->
-              <FolderNode
-                :node="treeOf(item.subject)"
-                :accent="accentFor(index)"
-                :status-map="emptyStatus"
-                :expand-token="expandToken"
-                :expand-to="expanded"
-                mode="admin"
-                @file-click="openPreview(item.subject, $event)"
-                @file-move="openMoveDialog(item.subject, $event)"
-                @file-delete="openDeleteDialog(item.subject, $event)"
-                @create-file="createArticleIn"
-                @create-folder="createFolderIn"
-              />
-              <p class="overview__subject-meta">
-                <span v-if="item.version" class="chip chip--lime mono">v{{ item.version }}</span>
-                <span v-else class="chip chip--amber mono">未发布</span>
-                <span class="overview__subject-stat">被获取 {{ item.copiedCount }}</span>
-                <span class="overview__subject-stat">分享 {{ item.shareCount }}</span>
-                <span v-if="item.publishedAt" class="overview__subject-stat">
-                  发布于 {{ formatDate(item.publishedAt) }}
-                </span>
-              </p>
-            </section>
-          </div>
-        </section>
-      </div>
-    </template>
-
-    <section v-else-if="activeTab === 'answers'" id="courseware-tab-answers" class="overview__panel" role="tabpanel">
+    <section v-if="answersVisited" v-show="activeTab === 'answers'" id="courseware-tab-answers" role="tabpanel">
       <AnswerPanel :blog-data="blogData" :all-subjects="allSubjects" />
     </section>
 
-    <section v-else id="courseware-tab-sharing" class="overview__panel" role="tabpanel">
-      <AdminSharingView />
+    <section v-if="activeTab === 'sharing'" id="courseware-tab-sharing" role="tabpanel">
+      <AdminSharingView :initial-tab="sharingTab" />
     </section>
-
-    <!-- 移动课件对话框 -->
-    <div v-if="moveDialog.open" class="move-overlay" @click.self="closeMoveDialog">
-      <div class="move-dialog" role="dialog" aria-modal="true" aria-labelledby="move-dialog-title">
-        <h3 class="move-dialog__title" id="move-dialog-title">
-          <i class="fas fa-arrow-right-arrow-left" aria-hidden="true"></i>
-          移动课件
-        </h3>
-        <p class="move-dialog__current">
-          <span class="text-dim">当前路径：</span>
-          <code class="mono">{{ moveDialog.currentPath }}</code>
-        </p>
-        <label class="move-dialog__label" for="new-path-input">新路径（含科目前缀和文件名）</label>
-        <input id="new-path-input" v-model="moveDialog.newPath" class="move-dialog__input" type="text"
-          placeholder="例如：高中英语/语法课讲义/虚拟语气.md" @keydown.enter="confirmMove" />
-        <div v-if="moveDialog.suggestions.length" class="move-dialog__sugs">
-          <span class="text-dim">已有目录：</span>
-          <button v-for="dir in moveDialog.suggestions" :key="dir" type="button" class="move-dialog__sug"
-            @click="applySuggestion(dir)">
-            {{ dir }}
-          </button>
-        </div>
-        <div class="move-dialog__actions">
-          <button type="button" class="btn btn--ghost btn--sm" @click="closeMoveDialog">取消</button>
-          <button type="button" class="btn btn--primary btn--sm" :disabled="moveDialog.busy || !moveDialog.newPath.trim()"
-            @click="confirmMove">
-            <i v-if="moveDialog.busy" class="fas fa-circle-notch fa-spin"></i>
-            {{ moveDialog.busy ? '移动中…' : '确认移动' }}
-          </button>
-        </div>
-      </div>
-    </div>
-
-    <!-- 删除课件确认对话框：删除会连带清掉草稿、答案、共享与学员权限，必须二次确认 -->
-    <div v-if="deleteDialog.open" class="move-overlay" @click.self="closeDeleteDialog">
-      <div class="move-dialog delete-dialog" role="dialog" aria-modal="true" aria-labelledby="delete-dialog-title">
-        <h3 class="move-dialog__title delete-dialog__title" id="delete-dialog-title">
-          <i class="fas fa-triangle-exclamation" aria-hidden="true"></i>
-          删除课件
-        </h3>
-        <p class="delete-dialog__name">{{ deleteDialog.title }}</p>
-        <p v-if="deleteDialog.path" class="move-dialog__current">
-          <span class="text-dim">路径：</span>
-          <code class="mono">{{ deleteDialog.path }}</code>
-        </p>
-        <ul class="delete-dialog__list">
-          <li>从当前发布版本移除（不可撤销，其它老师手里的副本也会失效）</li>
-          <li>删除答案设置、单篇共享与学员授权</li>
-        </ul>
-        <div class="move-dialog__actions">
-          <button type="button" class="btn btn--ghost btn--sm" :disabled="deleteDialog.busy" @click="closeDeleteDialog">
-            取消
-          </button>
-          <button type="button" class="btn btn--primary btn--sm delete-dialog__confirm"
-            :disabled="deleteDialog.busy" @click="confirmDelete">
-            <i v-if="deleteDialog.busy" class="fas fa-circle-notch fa-spin"></i>
-            {{ deleteDialog.busy ? '删除中…' : '确认删除' }}
-          </button>
-        </div>
-      </div>
-    </div>
   </div>
 </template>
 
 <script setup>
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import FolderNode from '@/components/articles/FolderNode.vue'
+import CoursewareDirectory from '@/components/admin/CoursewareDirectory.vue'
 import AnswerPanel from '@/components/admin/AnswerPanel.vue'
 import AdminSharingView from '@/views/admin/AdminSharingView.vue'
 import { coursewareGateway } from '@/gateways/coursewareGateway'
@@ -196,6 +72,21 @@ const tabs = [
 ]
 const TAB_IDS = tabs.map(tab => tab.id)
 const activeTab = ref(TAB_IDS.includes(route.query.tab) ? route.query.tab : 'tree')
+
+const answersVisited = ref(activeTab.value === 'answers')
+const sharingTab = ref('shares')
+function openSharing(tab) {
+  sharingTab.value = tab
+  switchTab('sharing')
+}
+
+watch(activeTab, (tab, previous) => {
+  if (tab === 'answers') answersVisited.value = true
+  if (previous === 'sharing') {
+    sharingTab.value = 'shares'
+    reload()
+  }
+})
 
 function switchTab(tabId) {
   activeTab.value = tabId
@@ -237,7 +128,7 @@ const usage = reactive({
 const articles = ref([])
 /** 已登记的空目录（`学科/子目录`）：课件目录树由路径推导，空目录靠这份登记留住。 */
 const folders = ref([])
-const emptyStatus = new Map()
+const failed = ref(false)
 const articlesBySubject = computed(() => {
   const groups = new Map()
   for (const article of articles.value) {
@@ -256,211 +147,6 @@ function foldersOf(subjectValue) {
   return folders.value.filter(path => String(path || '').split('/')[0] === subjectValue)
 }
 
-const ACCENTS = ['cyan', 'violet', 'amber', 'coral', 'pink', 'lime']
-
-function accentFor(index) {
-  return ACCENTS[index % ACCENTS.length]
-}
-
-/** 目录展开状态：默认完全收起，全部展开/收起由 FolderNode 的 expand-token 统一驱动。 */
-const expanded = ref(false)
-const expandToken = ref(0)
-
-function toggleAll() {
-  expanded.value = !expanded.value
-  expandToken.value += 1
-}
-
-// 预览：跳到完整的学员阅读页（/admin/preview/:id），不在本页内嵌近似效果
-function openPreview(subjectValue, articleId) {
-  const article = articles.value.find(item => Number(item.articleId) === Number(articleId))
-  const query = { mode: 'preview', subject: subjectValue }
-  if (article?.title) query.title = article.title
-  if (article?.logicalPath) query.path = article.logicalPath
-  router.push({ name: 'CoursewarePreview', params: { id: articleId }, query })
-}
-
-// ---- 在任意一级目录新建课件 ----
-/** 按目录落点生成空白课件：名称即文件名，正文带骨架，发布后仍在这一级目录。 */
-async function createArticleIn(folderPath) {
-  const directory = String(folderPath || '').replace(/\/+$/, '')
-  if (!directory) return
-
-  const input = window.prompt(`在「${directory}」下新建课件，请输入文件名（.md 可省略）：`, '新课件')
-  if (input == null) return
-  const name = input.trim().replace(/\.md$/i, '').trim()
-  if (!name) {
-    showToast('文件名不能为空', 'warning')
-    return
-  }
-  if (/[\\/:*?"<>|]/.test(name)) {
-    showToast('文件名不能包含 \\ / : * ? " < > |', 'warning')
-    return
-  }
-
-  const logicalPath = `${directory}/${name}.md`
-  const markdown = `---\ntitle: ${name}\ndefaultLayout: A\n---\n\n<!-- @layout:A -->\n# ${name}\n\n在这里写正文\n`
-  try {
-    const created = await coursewareGateway.createArticle({
-      subject: directory.split('/')[0],
-      title: name,
-      logicalPath,
-      markdown
-    })
-    showToast(`已创建并发布「${name}」`, 'success')
-    router.push({
-      path: '/admin/editor',
-      query: { articleId: created.articleId }
-    })
-  } catch (error) {
-    showToast(error?.message || '新建课件失败，请稍后重试', 'error')
-  }
-}
-
-// ---- 在任意一级目录新建子目录 ----
-/** 空目录没有课件可推导，必须登记到后端；建好后立即展开目录树，方便继续在里面放课件。 */
-async function createFolderIn(folderPath) {
-  const parent = String(folderPath || '').replace(/\/+$/, '')
-  if (!parent) return
-
-  const input = window.prompt(`在「${parent}」下新建子目录，请输入目录名：`, '新目录')
-  if (input == null) return
-  const name = input.trim().replace(/\/+$/, '')
-  if (!name) {
-    showToast('目录名不能为空', 'warning')
-    return
-  }
-  if (/[\\/:*?"<>|]/.test(name)) {
-    showToast('目录名不能包含 \\ / : * ? " < > |', 'warning')
-    return
-  }
-
-  try {
-    await coursewareGateway.createFolder(`${parent}/${name}`)
-    showToast(`已创建子目录「${name}」`, 'success')
-    await loadFolders()
-    expanded.value = true
-    expandToken.value += 1
-  } catch (error) {
-    showToast(error?.message || '新建子目录失败，请稍后重试', 'error')
-  }
-}
-
-// ---- 移动课件 ----
-const moveDialog = reactive({
-  open: false,
-  articleId: null,
-  subject: '',
-  currentPath: '',
-  newPath: '',
-  busy: false,
-  suggestions: []
-})
-
-function openMoveDialog(subjectValue, articleId) {
-  const article = articles.value.find(item => Number(item.articleId) === Number(articleId))
-  if (!article) return
-  moveDialog.articleId = Number(articleId)
-  moveDialog.subject = subjectValue
-  moveDialog.currentPath = article.logicalPath || ''
-  moveDialog.newPath = article.logicalPath || ''
-  moveDialog.busy = false
-  // 收集同科目已有目录（取所有路径的父目录）
-  const dirs = new Set()
-  for (const a of articlesOf(subjectValue)) {
-    const p = a.logicalPath || ''
-    const idx = p.lastIndexOf('/')
-    if (idx > 0) dirs.add(p.slice(0, idx + 1))
-  }
-  // 新建的空目录不会出现在文章的 logicalPath 里，必须从目录登记补进来，
-  // 否则“先建目录再移动课件”时这个目录无法作为移动建议。
-  for (const folderPath of foldersOf(subjectValue)) {
-    const normalized = String(folderPath || '').trim().replace(/\\/g, '/').replace(/\/+$/, '')
-    if (normalized) dirs.add(`${normalized}/`)
-  }
-  moveDialog.suggestions = Array.from(dirs).sort()
-  moveDialog.open = true
-}
-
-function applySuggestion(dir) {
-  // 保留原文件名，只换目录
-  const fileName = moveDialog.currentPath.slice(moveDialog.currentPath.lastIndexOf('/') + 1)
-  moveDialog.newPath = dir + fileName
-}
-
-function closeMoveDialog() {
-  if (moveDialog.busy) return
-  moveDialog.open = false
-}
-
-async function confirmMove() {
-  if (!moveDialog.articleId || !moveDialog.newPath.trim() || moveDialog.busy) return
-  moveDialog.busy = true
-  try {
-    await coursewareGateway.moveArticle(moveDialog.articleId, moveDialog.newPath.trim())
-    showToast(`已移动到 ${moveDialog.newPath.trim()}`, 'success')
-    moveDialog.open = false
-    await Promise.all([loadArticles(), loadOverview()])
-  } catch (error) {
-    showToast(error?.message || '移动失败，请稍后重试', 'error')
-  } finally {
-    moveDialog.busy = false
-  }
-}
-
-// ---- 删除课件 ----
-/** 删除前弹窗确认：会连带清掉草稿、答案、共享与学员权限，属于不可撤销操作。 */
-const deleteDialog = reactive({
-  open: false,
-  articleId: null,
-  title: '',
-  path: '',
-  busy: false
-})
-
-function openDeleteDialog(subjectValue, articleId) {
-  const article = articles.value.find(item => Number(item.articleId) === Number(articleId))
-  deleteDialog.articleId = Number(articleId)
-  deleteDialog.title = article?.title || `课件 ${articleId}`
-  deleteDialog.path = article?.logicalPath || ''
-  deleteDialog.busy = false
-  deleteDialog.open = true
-}
-
-function closeDeleteDialog() {
-  if (deleteDialog.busy) return
-  deleteDialog.open = false
-}
-
-async function confirmDelete() {
-  if (!deleteDialog.articleId || deleteDialog.busy) return
-  deleteDialog.busy = true
-  const removedTitle = deleteDialog.title
-  try {
-    await coursewareGateway.deleteArticle(deleteDialog.articleId)
-    showToast(`已删除课件「${removedTitle}」`, 'success')
-    deleteDialog.open = false
-    await Promise.all([loadArticles(), loadOverview(), loadFolders()])
-    // 目录/答案/共享共用 blogStore 的文章清单；删除后要同步刷新，
-    // 否则切到「设置答案」仍会看到已经删除的课件。刷新失败不回滚已成功的删除。
-    try {
-      await blogStore.loadArticleData()
-      await coursewareStore.loadWorkspace(blogStore.blogData)
-    } catch (refreshError) {
-      if (typeof console !== 'undefined') console.warn('删除后刷新课件清单失败', refreshError?.message)
-    }
-  } catch (error) {
-    showToast(error?.message || '删除失败，请稍后重试', 'error')
-  } finally {
-    deleteDialog.busy = false
-  }
-}
-
-/** 交给 FolderNode 的目录树：科目是根文件夹，logicalPath 的层级是多级子目录。 */
-function treeOf(subjectValue) {
-  return buildCoursewareTree(subjectValue, articlesOf(subjectValue), foldersOf(subjectValue))
-}
-
 /** 概览给的科目 + 只在「我的课件」清单或目录登记里出现的科目 */
 const subjects = computed(() => {
   const base = [...data.subjects]
@@ -473,18 +159,15 @@ const subjects = computed(() => {
     const subjectKey = String(path || '').split('/')[0]
     if (subjectKey && !known.has(subjectKey)) extra.add(subjectKey)
   }
-  for (const subjectKey of extra) {
-    const items = articlesOf(subjectKey)
-    base.push({
-      subject: subjectKey,
-      version: 0,
-      publishedAt: null,
-      articleCount: items.filter(item => item.published).length,
-      copiedCount: 0,
-      shareCount: 0
-    })
-  }
-  return base
+  for (const subject of extra) base.push({ subject, copiedCount: 0, shareCount: 0 })
+  return base.map(item => {
+    const list = articlesOf(item.subject)
+    return {
+      ...item,
+      count: list.length,
+      tree: buildCoursewareTree(item.subject, list, foldersOf(item.subject))
+    }
+  })
 })
 
 const percentText = computed(() => `${Math.round(usage.usageRatio * 100)}%`)
@@ -516,11 +199,6 @@ function formatBytes(value) {
   return `${(bytes / 1024 / 1024).toFixed(2)} MB`
 }
 
-function formatDate(value) {
-  if (!value) return '—'
-  return String(value).slice(0, 10)
-}
-
 async function loadUsage() {
   try {
     Object.assign(usage, await coursewareGateway.getUsage())
@@ -546,7 +224,9 @@ async function loadArticles() {
   try {
     const { articles: list } = await loadCoursewareLibrary()
     articles.value = list
+    failed.value = false
   } catch (error) {
+    failed.value = true
     showToast(error?.message || '加载课件目录失败', 'error')
   }
 }
@@ -560,14 +240,14 @@ async function loadFolders() {
   }
 }
 
-onMounted(async () => {
-  const jobs = [loadOverview(), loadUsage(), loadArticles(), loadFolders()]
-  // 课件页是新建/移动/删除的入口，必须每次进入都刷新共享文章清单；
-  // ensureArticleData 只会在空缓存时加载，会把上次会话新增/删除的课件带成陈旧数据。
-  jobs.push(blogStore.loadArticleData().then(() => coursewareStore.loadWorkspace(blogStore.blogData)))
-  await Promise.all(jobs.map(job => job.catch(() => {})))
+async function reload() {
+  loading.value = true
+  const library = blogStore.loadArticleData().then(() => coursewareStore.loadWorkspace(blogStore.blogData))
+  await Promise.allSettled([loadOverview(), loadUsage(), loadArticles(), loadFolders(), library])
   loading.value = false
-})
+}
+
+onMounted(reload)
 </script>
 
 <style scoped>
@@ -577,288 +257,32 @@ onMounted(async () => {
   gap: 18px;
 }
 
-/* 课件 / 设置答案 / 共享 三个标签 */
 .overview__tabs {
+  align-self: flex-start;
   max-width: 100%;
-  overflow-x: auto;
-  scrollbar-width: thin;
 }
 
-.overview__panel {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  min-width: 0;
+.overview__storage {
+  padding: 17px;
+  border-top: 1.5px dashed var(--line-strong);
 }
-
 .overview__head {
-  align-items: center;
-}
-
-.overview__usage {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.overview__usage-line {
-  margin: 0;
-  font-size: 0.86rem;
-  color: var(--text-2);
-}
-
-.overview__subjects {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.overview__workspace {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 16px;
-  align-items: start;
-}
-
-.overview__tree {
-  min-width: 0;
-}
-
-.overview__tree-head {
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.overview__tree-actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.overview__subject {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.overview__subject-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  margin: 0 0 0 12px;
-  font-size: 0.76rem;
-  color: var(--text-2);
-}
-
-.overview__subject-stat {
-  font-variant-numeric: tabular-nums;
-}
-
-.delete-dialog {
-  max-width: 480px;
-}
-
-.delete-dialog__title {
-  color: var(--vermilion);
-}
-
-.delete-dialog__name {
-  margin: 0;
-  font-size: 0.95rem;
-  font-weight: 800;
-  color: var(--ink);
-  overflow-wrap: anywhere;
-}
-
-.delete-dialog__list {
-  margin: 0;
-  padding-left: 18px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 0.8rem;
-  line-height: 1.55;
-  color: var(--text-2);
-}
-
-.delete-dialog__confirm {
-  background: var(--vermilion);
-  color: var(--paper-1);
-}
-
-/* 移动对话框 */
-.move-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 100;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(0, 0, 0, 0.35);
-  padding: 20px;
-}
-
-.move-dialog {
-  width: 100%;
-  max-width: 520px;
-  border: 1.5px solid var(--ink);
-  border-radius: var(--r-md);
-  background: var(--paper-1);
-  box-shadow: 5px 5px 0 var(--ink);
-  padding: 22px 24px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.move-dialog__title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-  font-family: var(--font-display);
-  font-size: 1.1rem;
-  font-weight: 800;
-  color: var(--ink);
-}
-
-.move-dialog__current {
-  margin: 0;
-  font-size: 0.82rem;
-  line-height: 1.5;
-}
-
-.move-dialog__current code {
-  font-size: 0.78rem;
-  background: var(--paper-2);
-  padding: 2px 6px;
-  border-radius: 4px;
-}
-
-.move-dialog__label {
-  font-size: 0.78rem;
-  font-weight: 600;
-  color: var(--text-2);
-}
-
-.move-dialog__input {
-  width: 100%;
-  padding: 9px 12px;
-  border: 1.5px solid var(--ink);
-  border-radius: var(--r-sm);
-  background: var(--paper-1);
-  font-family: inherit;
-  font-size: 0.86rem;
-  color: var(--ink);
-  outline: none;
-}
-
-.move-dialog__input:focus {
-  box-shadow: 2px 2px 0 var(--ink);
-}
-
-.move-dialog__sugs {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  font-size: 0.76rem;
+  justify-content: space-between;
 }
-
-.move-dialog__sug {
-  padding: 3px 9px;
-  border: 1.5px solid var(--line-strong);
-  border-radius: 999px;
-  background: var(--paper-2);
-  color: var(--text-2);
-  font-size: 0.72rem;
-  cursor: pointer;
-  transition: border-color var(--dur-fast), background var(--dur-fast);
+.storage-title { font-size: 14px; }
+.overview__head .chip { font-size: 11px; padding: 3px 7px; }
+.overview__usage .progress { margin: 12px 0 7px; height: 9px; }
+.overview__usage-line { font-size: 12px; overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .overview { gap: 12px; }
+  .overview__tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; }
+  .overview__tabs .seg__btn { justify-content: center; padding-inline: 2px; white-space: nowrap; }
 }
-
-.move-dialog__sug:hover {
-  border-color: var(--ink);
-  background: var(--butter);
-}
-
-.move-dialog__actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-  margin-top: 4px;
-}
-
-@media (max-width: 768px) {
-  .overview__tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .overview__tabs .seg__btn { justify-content: center; padding-inline: 4px; white-space: nowrap; }
-  .overview {
-    gap: 12px;
-  }
-
-  /* 三个概览数字并排，避免长标签与数字挤在同一行 */
-  .stat-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 8px;
-  }
-
-  .stat-card {
-    padding: 12px 10px;
-    min-height: 78px;
-  }
-
-  .stat-label {
-    margin-top: 0;
-    margin-bottom: 5px;
-    font-size: 0.66rem;
-    line-height: 1.35;
-    letter-spacing: 0.01em;
-  }
-
-  .stat-value {
-    font-size: 1.45rem;
-  }
-
-  /* 存储用量是辅助信息，压缩上下留白，让目录更早进入首屏 */
-  .overview__storage {
-    padding: 0;
-  }
-
-  .overview__storage .panel-head {
-    padding: 13px 16px;
-  }
-
-  .overview__storage .panel-body {
-    padding: 12px 16px 14px;
-  }
-
-  .overview__usage {
-    gap: 8px;
-  }
-
-  .overview__tree-actions .btn {
-    height: 34px;
-    padding: 0 10px;
-    font-size: 0.72rem;
-  }
-
-  /* 目录卡片内的新建菜单需要溢出卡片显示 */
-  .overview__tree {
-    overflow: visible;
-  }
-
-  .overview__tree-head {
-    gap: 8px;
-  }
-
-  .overview__subject-meta {
-    gap: 6px;
-    margin-left: 4px;
-    font-size: 0.68rem;
-  }
-}
-@media (max-width: 390px) {
+@media (max-width: 480px) {
   .overview__tabs .seg__btn i { display: none; }
 }
 </style>

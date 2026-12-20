@@ -66,7 +66,8 @@
           </label>
         </div>
 
-        <button class="sharing__primary" type="submit" :disabled="busy">
+        <button class="sharing__primary" type="submit"
+          :disabled="busy || !shareForm.subject || (shareForm.scope === 'article' && !shareForm.articleIds.length)">
           {{ busy ? '提交中…' : '创建分享' }}
         </button>
       </form>
@@ -80,11 +81,11 @@
           </thead>
           <tbody>
             <tr v-for="share in shares" :key="share.shareId">
-              <td>{{ share.subject }}</td>
-              <td>{{ share.scope === 'subject' ? '整科' : `第 ${share.articleId} 篇` }}</td>
-              <td>{{ share.allowPreview ? '允许' : '禁止' }}</td>
-              <td>{{ share.allowCopy ? '允许' : '禁止' }}</td>
-              <td>
+              <td data-label="科目">{{ share.subject }}</td>
+              <td data-label="范围">{{ share.scope === 'subject' ? '整科' : `第 ${share.articleId} 篇` }}</td>
+              <td data-label="预览">{{ share.allowPreview ? '允许' : '禁止' }}</td>
+              <td data-label="获取">{{ share.allowCopy ? '允许' : '禁止' }}</td>
+              <td data-label="操作">
                 <button type="button" class="sharing__link" :disabled="busy" @click="revoke(share.shareId)">
                   撤回
                 </button>
@@ -107,11 +108,11 @@
           </thead>
           <tbody>
             <tr v-for="resource in resources" :key="`${resource.teacherId}-${resource.subject}`">
-              <td>{{ resource.teacherName }}</td>
-              <td>{{ resource.subject }}</td>
-              <td>{{ resource.articleCount }}</td>
-              <td>{{ resource.allowCopy ? '允许' : '仅预览' }}</td>
-              <td>
+              <td data-label="老师">{{ resource.teacherName }}</td>
+              <td data-label="科目">{{ resource.subject }}</td>
+              <td data-label="篇数">{{ resource.articleCount }}</td>
+              <td data-label="可否获取">{{ resource.allowCopy ? '允许' : '仅预览' }}</td>
+              <td data-label="操作">
                 <button type="button" class="sharing__link" @click="toggleTree(resource)">
                   {{ expandedKey === keyOf(resource) ? '收起' : '展开' }}
                 </button>
@@ -169,21 +170,21 @@
           </thead>
           <tbody>
             <tr v-for="copy in copies" :key="copy.copyId">
-              <td>
-                <input v-if="renaming.copyId === copy.copyId" v-model="renaming.title" type="text" />
+              <td data-label="标题">
+                <input aria-label="副本标题" v-if="renaming.copyId === copy.copyId" v-model="renaming.title" type="text" />
                 <template v-else>{{ copy.title }}</template>
               </td>
-              <td>{{ copy.sourceTeacherName }}</td>
-              <td class="sharing__path">{{ copy.sourceLogicalPath }}</td>
-              <td class="sharing__path">
-                <input v-if="renaming.copyId === copy.copyId" v-model="renaming.logicalPath" type="text" />
+              <td data-label="来源">{{ copy.sourceTeacherName }}</td>
+              <td data-label="来源路径" class="sharing__path">{{ copy.sourceLogicalPath }}</td>
+              <td data-label="我的路径" class="sharing__path">
+                <input aria-label="副本路径" v-if="renaming.copyId === copy.copyId" v-model="renaming.logicalPath" type="text" />
                 <template v-else>{{ copy.localLogicalPath }}</template>
               </td>
-              <td>
+              <td data-label="状态">
                 <span v-if="copy.hasUpdate" class="sharing__tag is-new">有更新</span>
                 <span v-else>已同步</span>
               </td>
-              <td>
+              <td data-label="操作">
                 <template v-if="renaming.copyId === copy.copyId">
                   <button type="button" class="sharing__link" :disabled="busy" @click="saveRename">保存</button>
                   <button type="button" class="sharing__link" @click="cancelRename">取消</button>
@@ -286,7 +287,8 @@ const tabs = [
 ]
 
 const blogStore = useArticleStore()
-const activeTab = ref('shares')
+const props = defineProps({ initialTab: { type: String, default: 'shares' } })
+const activeTab = ref(props.initialTab)
 const busy = ref(false)
 
 const shares = ref([])
@@ -336,7 +338,7 @@ watch(subjects, (list) => {
   if (!shareForm.subject && list.length) shareForm.subject = list[0]
 }, { immediate: true })
 
-watch(() => shareForm.scope, () => {
+watch(() => [shareForm.subject, shareForm.scope], () => {
   shareForm.articleIds = []
 })
 
@@ -597,9 +599,9 @@ onMounted(async () => {
 }
 
 .sharing__tabs {
-  max-width: 100%;
-  overflow-x: auto;
-  scrollbar-width: thin;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  width: min(100%, 580px);
 }
 
 .sharing__notify {
@@ -883,6 +885,51 @@ onMounted(async () => {
   overflow: auto;
 }
 
+.sharing { overflow-wrap: anywhere; }
+.sharing__tabs .seg__btn { padding-inline: 2px; justify-content: center; }
+.sharing__table input, .sharing__field select, .sharing__field input {
+  min-width: 0;
+  width: 100%;
+  min-height: 42px;
+}
+.sharing__field { max-width: 100%; }
+.sharing__check, .sharing__link { min-height: 40px; }
+.sharing__link { min-width: 42px; }
+.sharing__tag { white-space: normal; }
+@media (max-width: 900px) {
+  .sharing__table, .sharing__table tbody { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .sharing__table thead { position: absolute; clip-path: inset(50%); width: 1px; overflow: hidden; }
+  .sharing__table tr {
+    display: block;
+    padding: 10px 14px;
+    background: var(--paper-0);
+    border: 1.5px solid var(--ink);
+    border-radius: 14px;
+    box-shadow: 2px 2px var(--ink);
+  }
+  .sharing__table td {
+    display: block;
+    padding: 7px 0 7px 68px;
+    position: relative;
+    color: var(--text-1);
+    min-height: 34px;
+  }
+  .sharing__table td::before {
+    content: attr(data-label);
+    position: absolute;
+    left: 0;
+    color: var(--text-2);
+    font: 650 12px/20px var(--font-display);
+  }
+  .sharing__table td:first-child { font-weight: 800; }
+  .sharing__table td:last-child { border: none; padding-block: 0; }
+  .sharing__table td:last-child::before { line-height: 40px; }
+  .sharing__table input, .sharing__field input, .sharing__field select { font-size: 16px; }
+}
+@media (max-width: 480px) {
+  .sharing__tabs .seg__btn { font-size: 12px; letter-spacing: 0; }
+  .sharing__card { padding: 16px; }
+}
 @media (max-width: 768px) {
   .sharing__row {
     gap: 10px;
