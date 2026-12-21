@@ -1,15 +1,21 @@
 <!-- src/views/admin/AdminCoursewareOverviewView.vue -->
 <template>
   <div class="overview">
-    <div class="seg overview__tabs" role="tablist" aria-label="课件工作区">
-      <button v-for="tab in tabs" :key="tab.id" type="button" role="tab" class="seg__btn"
-        :class="{ 'is-active': activeTab === tab.id }" :aria-selected="activeTab === tab.id"
-        :aria-controls="`courseware-tab-${tab.id}`" @click="switchTab(tab.id)">
-        <i :class="tab.icon" aria-hidden="true"></i>
-        <span>{{ tab.label }}</span>
-        <span v-if="tab.id === 'sharing' && data.pendingUpdates" class="seg__count"
-          :aria-label="data.pendingUpdates + ' 篇有更新'">{{ data.pendingUpdates }}</span>
-      </button>
+    <div class="overview__bar">
+      <div class="seg overview__tabs" role="tablist" aria-label="课件工作区">
+        <button v-for="tab in tabs" :key="tab.id" type="button" role="tab" class="seg__btn"
+          :class="{ 'is-active': activeTab === tab.id }" :aria-selected="activeTab === tab.id"
+          :aria-controls="`courseware-tab-${tab.id}`" @click="switchTab(tab.id)">
+          <i :class="tab.icon" aria-hidden="true"></i>
+          <span>{{ tab.label }}</span>
+          <span v-if="tab.id === 'sharing' && data.pendingUpdates" class="seg__count"
+            :aria-label="data.pendingUpdates + ' 篇有更新'">{{ data.pendingUpdates }}</span>
+        </button>
+      </div>
+      <router-link to="/admin/guide" class="overview__guide">
+        <i class="fas fa-graduation-cap" aria-hidden="true"></i>
+        <span>上传指南</span>
+      </router-link>
     </div>
 
     <CoursewareDirectory v-show="activeTab === 'tree'" id="courseware-tab-tree" role="tabpanel"
@@ -257,9 +263,44 @@ onMounted(reload)
   gap: 18px;
 }
 
+.overview__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
 .overview__tabs {
   align-self: flex-start;
   max-width: 100%;
+}
+
+.overview__guide {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 14px;
+  border: 1.5px solid var(--ink);
+  border-radius: 999px;
+  background: var(--butter);
+  color: var(--ink);
+  font-size: 0.82rem;
+  font-weight: 800;
+  white-space: nowrap;
+  box-shadow: 2px 2px 0 var(--ink);
+  transition: transform var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
+}
+
+.overview__guide:hover {
+  transform: translate(-1px, -1px);
+  box-shadow: 3px 3px 0 var(--ink);
+}
+
+.overview__guide:active {
+  transform: translate(1px, 1px);
+  box-shadow: 1px 1px 0 var(--ink);
 }
 
 .overview__storage {
@@ -279,8 +320,9 @@ onMounted(reload)
 .overview__usage-line { font-size: 12px; overflow-wrap: anywhere; }
 @media (max-width: 760px) {
   .overview { gap: 12px; }
-  .overview__tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; }
+  .overview__tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; flex: 1 1 100%; }
   .overview__tabs .seg__btn { justify-content: center; padding-inline: 2px; white-space: nowrap; }
+  .overview__guide { margin-left: auto; }
 }
 @media (max-width: 480px) {
   .overview__tabs .seg__btn i { display: none; }

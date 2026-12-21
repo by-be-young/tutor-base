@@ -28,6 +28,11 @@ public final class SessionAuthenticationFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
+        if (Boolean.TRUE.equals(request.getAttribute(ApiTokenAuthenticationFilter.AUTHENTICATED_ATTRIBUTE))) {
+            // 已由教师接入令牌认证：以令牌身份为准，不再读取会话 Cookie。
+            chain.doFilter(request, response);
+            return;
+        }
         String token = cookie(request);
         identity.findSession(token).ifPresent(session -> {
             request.setAttribute(IdentityService.SESSION_ATTRIBUTE, session);

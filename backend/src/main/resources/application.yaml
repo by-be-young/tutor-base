@@ -52,6 +52,9 @@ tutor:
     cookie-secure: ${TUTOR_SESSION_COOKIE_SECURE:false}
     public-mutation-limit: ${TUTOR_PUBLIC_MUTATION_LIMIT:10}
     public-mutation-window: ${TUTOR_PUBLIC_MUTATION_WINDOW:PT1M}
+    # 教师接入令牌：每令牌在窗口内最多请求次数
+    api-token-rate-limit: ${TUTOR_API_TOKEN_RATE_LIMIT:120}
+    api-token-rate-window: ${TUTOR_API_TOKEN_RATE_WINDOW:PT1M}
     bootstrap:
       enabled: ${TUTOR_BOOTSTRAP_ENABLED:false}
       username: ${TUTOR_BOOTSTRAP_USERNAME:young}

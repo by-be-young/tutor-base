@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.util.List;
 
 import com.tutorbase.shared.http.ApiProblem;
+import com.tutorbase.identity.ApiTokenAuthenticationFilter;
 import com.tutorbase.identity.IdentityProperties;
 import com.tutorbase.identity.SessionAuthenticationFilter;
 import com.tutorbase.identity.SessionCsrfFilter;
@@ -36,12 +37,14 @@ public class SecurityConfiguration {
     SecurityFilterChain securityFilterChain(
             HttpSecurity http,
             ObjectMapper objectMapper,
+            ApiTokenAuthenticationFilter apiTokenAuthenticationFilter,
             SessionAuthenticationFilter sessionAuthenticationFilter,
             SessionCsrfFilter sessionCsrfFilter) throws Exception {
         return http
                 .csrf(csrf -> csrf.disable())
                 .cors(Customizer.withDefaults())
                 .addFilterBefore(sessionAuthenticationFilter, AnonymousAuthenticationFilter.class)
+                .addFilterBefore(apiTokenAuthenticationFilter, SessionAuthenticationFilter.class)
                 .addFilterAfter(sessionCsrfFilter, SessionAuthenticationFilter.class)
                 .authorizeHttpRequests(authorize -> authorize
                         .requestMatchers(
@@ -89,6 +92,7 @@ public class SecurityConfiguration {
         configuration.setAllowedOrigins(webClientProperties.allowedOrigins());
         configuration.setAllowedMethods(List.of("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(List.of(
+                "Authorization",
                 "Content-Type",
                 "X-CSRF-TOKEN",
                 "Idempotency-Key",

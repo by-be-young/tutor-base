@@ -70,6 +70,12 @@ const routes = [
         meta: { adminTitle: '我的课件' }
       },
       {
+        path: 'guide',
+        name: 'AdminUploadGuide',
+        component: () => import('@/views/admin/AdminUploadGuideView.vue'),
+        meta: { adminTitle: '上传指南' }
+      },
+      {
         path: 'answers',
         // 答案设置已并入「课件」页（标签页），旧链接按标签页打开
         redirect: to => ({ name: 'AdminCoursewareOverview', query: { ...to.query, tab: 'answers' } })

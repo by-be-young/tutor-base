@@ -91,6 +91,7 @@ const allGroups = computed(() => {
           { id: 'admin-learners', label: '学员', hint: '账户、科目、权限与注册审核', icon: 'fas fa-users', to: '/admin/learners', meta: '页面' },
           { id: 'admin-reviews', label: '批阅', hint: '待批阅作业与标准答案', icon: 'fas fa-pen-nib', to: '/admin/reviews', meta: '页面' },
           { id: 'admin-courseware', label: '课件', hint: '目录、设置答案与共享', icon: 'fas fa-book-open', to: '/admin/courseware', meta: '页面' },
+          { id: 'admin-guide', label: '上传指南', hint: '手动上传与 Agent 辅助图文步骤', icon: 'fas fa-graduation-cap', to: '/admin/guide', meta: '指南' },
           { id: 'admin-profile', label: '我的', hint: '管理员资料与认领概览', icon: 'fas fa-user-gear', to: '/admin/me', meta: '页面' }
         ]
       },

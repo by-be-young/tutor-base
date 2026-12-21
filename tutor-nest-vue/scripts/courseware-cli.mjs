@@ -3,24 +3,28 @@
  * 课件 Git 工作区 CLI。
  *
  * 仓库里只有 Markdown，正文与版本仍托管在服务端：
- *   node scripts/courseware-cli.mjs doctor                            # 自检环境与会话
+ *   node scripts/courseware-cli.mjs doctor                            # 自检环境与凭据
  *   node scripts/courseware-cli.mjs pull --subject 高中化学 --dir ./courseware
  *   node scripts/courseware-cli.mjs status --subject 高中化学 --dir ./courseware
  *   node scripts/courseware-cli.mjs push --subject 高中化学 --dir ./courseware [--dry-run]
  *
- * 鉴权用已登录浏览器的会话 cookie（TUTOR_SESSION）与 CSRF token：
- *   $env:TUTOR_SESSION='...'; $env:TUTOR_CSRF='...'
+ * 鉴权（二选一，令牌优先）：
+ *   $env:TUTOR_API_TOKEN='tbt_pat_...'     # 老师网页「我的 → Agent 接入令牌」创建，推荐给 Agent 用
+ *   $env:TUTOR_SESSION='...'; $env:TUTOR_CSRF='...'   # 已登录浏览器的会话 cookie（旧方式）
  *
  * 设计取舍：
  * - pull 只写缺失或 hash 变化的文件，改动过但未 push 的文件不会被静默覆盖（会提示冲突）；
+ * - 对还没有发布版本的科目，manifest 404 按 v0 处理：pull 得到空工作区，push 用 baseVersion=0 创建首版；
  * - push 前自动比对服务端版本，本地记录的 base 版本过期则直接失败，要求先 pull；
- * - push 会随请求带上被删除的文件路径（本地已删、服务端仍存在）。
+ * - push 会随请求带上被删除的文件路径（本地已删、服务端仍存在）；
+ * - 工作区根目录可放 answers.json（与导出包同构），答案会随对应文件一起提交。
  */
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 
 const STATE_FILE = '.courseware-state.json'
+const ANSWERS_FILE = 'answers.json'
 
 function parseArgs(argv) {
   const [command, ...rest] = argv
@@ -57,29 +61,62 @@ function apiBase() {
 }
 
 function authHeaders(extra = {}) {
+  const apiToken = process.env.TUTOR_API_TOKEN
+  if (apiToken) {
+    return { Accept: 'application/json', Authorization: `Bearer ${apiToken}`, ...extra }
+  }
   const cookie = process.env.TUTOR_SESSION
   const csrf = process.env.TUTOR_CSRF
-  if (!cookie) fail('缺少环境变量 TUTOR_SESSION（登录后的会话 cookie）')
+  if (!cookie) fail('缺少环境变量 TUTOR_API_TOKEN（教师接入令牌），或 TUTOR_SESSION（会话 cookie）')
   const headers = { Accept: 'application/json', Cookie: `TUTOR_SESSION=${cookie}`, ...extra }
   if (csrf) headers['X-CSRF-TOKEN'] = csrf
   return headers
 }
 
-async function call(path, options = {}) {
+async function request(path, options = {}) {
   const response = await fetch(`${apiBase()}${path}`, {
     method: options.method || 'GET',
     headers: authHeaders(options.body ? { 'Content-Type': 'application/json' } : {}),
     body: options.body ? JSON.stringify(options.body) : undefined
   })
   const text = await response.text()
-  const payload = text ? JSON.parse(text) : null
-  if (!response.ok) {
-    const detail = payload?.errors?.length
-      ? payload.errors.join('; ')
-      : payload?.detail || payload?.code || response.statusText
-    throw new Error(`${response.status} ${detail}`)
+  let payload = null
+  if (text) {
+    try {
+      payload = JSON.parse(text)
+    } catch {
+      payload = text
+    }
   }
-  return payload
+  return { ok: response.ok, status: response.status, payload }
+}
+
+function errorMessage(result) {
+  const payload = result.payload
+  const detail = payload?.errors?.length
+    ? payload.errors.join('; ')
+    : payload?.detail || payload?.code || ''
+  return `${result.status} ${detail}`.trim()
+}
+
+async function call(path, options = {}) {
+  const result = await request(path, options)
+  if (!result.ok) {
+    throw new Error(errorMessage(result))
+  }
+  return result.payload
+}
+
+/** 拉清单；科目还没有发布版本时按 v0 空清单处理。 */
+async function fetchManifest(subject) {
+  const result = await request(`/admin/courseware/workspace/manifest?subject=${encodeURIComponent(subject)}`)
+  if (result.status === 404 && result.payload?.code === 'courseware_not_found') {
+    return { version: 0, entries: [], published: false }
+  }
+  if (!result.ok) {
+    throw new Error(errorMessage(result))
+  }
+  return { ...result.payload, published: true }
 }
 
 function sha256(content) {
@@ -102,13 +139,36 @@ function walkMarkdown(rootDir) {
   return files
 }
 
+function readAnswersBook(dir) {
+  const path = join(dir, ANSWERS_FILE)
+  if (!existsSync(path)) return null
+  try {
+    const parsed = JSON.parse(readFileSync(path, 'utf8'))
+    return parsed && typeof parsed === 'object' ? parsed : null
+  } catch {
+    fail(`无法解析 ${ANSWERS_FILE}（应为 { "逻辑路径": { "题号": { "answer": "…", "autoGrade": true } } }）`)
+  }
+}
+
+/** 把导出包同构的 answers.json 条目转成 workspace/push 的 answers 数组；没有条目返回 null。 */
+function answersFor(answersBook, logicalPath) {
+  const entry = answersBook?.[logicalPath]
+  if (!entry || typeof entry !== 'object') return null
+  return Object.entries(entry).map(([questionId, value]) => ({
+    questionId: String(questionId),
+    answer: typeof value === 'string' ? value : String(value?.answer ?? ''),
+    autoGrade: Boolean(value?.autoGrade)
+  }))
+}
+
 function readState(dir) {
   const path = join(dir, STATE_FILE)
-  if (!existsSync(path)) return { version: null, files: {} }
+  if (!existsSync(path)) return { version: null, files: {}, answers: {} }
   try {
-    return JSON.parse(readFileSync(path, 'utf8'))
+    const state = JSON.parse(readFileSync(path, 'utf8'))
+    return { version: state.version ?? null, files: state.files ?? {}, answers: state.answers ?? {} }
   } catch {
-    return { version: null, files: {} }
+    return { version: null, files: {}, answers: {} }
   }
 }
 
@@ -126,9 +186,16 @@ function writeFile(dir, logicalPath, content) {
 async function pull(options) {
   const subject = requireOption(options, 'subject')
   const dir = resolve(options.dir || './courseware')
-  const manifest = await call(`/admin/courseware/workspace/manifest?subject=${encodeURIComponent(subject)}`)
-  const payload = await call(`/admin/courseware/workspace/files?subject=${encodeURIComponent(subject)}`)
+  const manifest = await fetchManifest(subject)
   const state = readState(dir)
+  if (!manifest.published) {
+    state.version = 0
+    state.subject = subject
+    writeState(dir, state)
+    console.log(`✓ ${subject} 还没有发布版本（v0）：空工作区已就绪，添加 Markdown 后可直接 push（将创建首版）`)
+    return
+  }
+  const payload = await call(`/admin/courseware/workspace/files?subject=${encodeURIComponent(subject)}`)
   const files = payload.files || {}
   let written = 0
   let unchanged = 0
@@ -175,18 +242,27 @@ async function pull(options) {
 async function status(options) {
   const subject = requireOption(options, 'subject')
   const dir = resolve(options.dir || './courseware')
-  const manifest = await call(`/admin/courseware/workspace/manifest?subject=${encodeURIComponent(subject)}`)
+  const manifest = await fetchManifest(subject)
   const state = readState(dir)
   const local = walkMarkdown(dir)
+  const answersBook = readAnswersBook(dir)
   const remote = new Map(manifest.entries.map(entry => [entry.logicalPath, entry.contentHash]))
 
   const added = [...local.keys()].filter(path => !remote.has(path))
   const deleted = [...remote.keys()].filter(path => !local.has(path))
   const modified = [...local.entries()]
-    .filter(([path, content]) => remote.has(path) && remote.get(path) !== sha256(content))
+    .filter(([path, content]) => {
+      if (!remote.has(path)) return false
+      if (remote.get(path) !== sha256(content)) return true
+      const answers = answersFor(answersBook, path)
+      const answersHash = answers == null ? null : sha256(JSON.stringify(answers))
+      return answersHash != null && (state.answers?.[path] ?? null) !== answersHash
+    })
     .map(([path]) => path)
 
-  console.log(`服务端 ${subject} v${manifest.version}`)
+  console.log(manifest.version === 0
+    ? `服务端 ${subject} 还没有发布版本（v0）`
+    : `服务端 ${subject} v${manifest.version}`)
   console.log(`本地 base 版本 ${state.version ?? '（未 pull）'}`)
   if (added.length) console.log(`新增 ${added.length}：\n  ${added.join('\n  ')}`)
   if (modified.length) console.log(`修改 ${modified.length}：\n  ${modified.join('\n  ')}`)
@@ -198,22 +274,31 @@ async function push(options) {
   const subject = requireOption(options, 'subject')
   const dir = resolve(options.dir || './courseware')
   const dryRun = Boolean(options['dry-run'])
-  const manifest = await call(`/admin/courseware/workspace/manifest?subject=${encodeURIComponent(subject)}`)
+  const manifest = await fetchManifest(subject)
   const state = readState(dir)
 
   if (state.version != null && state.version !== manifest.version) {
     fail(`本地 base 版本 ${state.version} 已过期（服务端 v${manifest.version}），请先 pull`)
   }
-  if (state.version == null) {
+  if (state.version == null && manifest.version !== 0) {
     fail('还没有 pull 过该科目，请先执行 pull（push 需要 baseVersion）')
   }
 
+  const answersBook = readAnswersBook(dir)
   const remote = new Map(manifest.entries.map(entry => [entry.logicalPath, entry.contentHash]))
   const local = walkMarkdown(dir)
   const files = []
+  const answersHashes = {}
   for (const [path, content] of local.entries()) {
-    if (remote.get(path) !== sha256(content)) {
-      files.push({ logicalPath: path, markdown: content })
+    const answers = answersFor(answersBook, path)
+    const answersHash = answers == null ? null : sha256(JSON.stringify(answers))
+    if (answersHash != null) answersHashes[path] = answersHash
+    const markdownChanged = remote.get(path) !== sha256(content)
+    const answersChanged = answersHash != null && (state.answers?.[path] ?? null) !== answersHash
+    if (markdownChanged || answersChanged) {
+      const file = { logicalPath: path, markdown: content }
+      if (answers != null) file.answers = answers
+      files.push(file)
     }
   }
   const deletedPaths = [...remote.keys()].filter(path => !local.has(path))
@@ -224,7 +309,7 @@ async function push(options) {
 
   console.log(`将推送 ${files.length} 篇、删除 ${deletedPaths.length} 篇（base v${manifest.version}）`)
   if (dryRun) {
-    files.forEach(file => console.log(`  ~ ${file.logicalPath}`))
+    files.forEach(file => console.log(`  ~ ${file.logicalPath}${file.answers ? '（含答案）' : ''}`))
     deletedPaths.forEach(path => console.log(`  - ${path}`))
     return
   }
@@ -236,6 +321,7 @@ async function push(options) {
   state.version = result.version
   state.files = {}
   for (const [path, content] of local.entries()) state.files[path] = sha256(content)
+  state.answers = answersHashes
   writeState(dir, state)
   console.log(`✓ 已发布 v${result.version}：共 ${result.articleCount} 篇，变更 ${result.changedCount}，删除 ${result.deletedCount}`)
 }
@@ -250,17 +336,28 @@ async function doctor(options) {
   })
   const base = apiBase()
   checks.push({ ok: true, label: `接口地址 ${base}`, hint: '' })
+  const apiToken = process.env.TUTOR_API_TOKEN
   const cookie = process.env.TUTOR_SESSION
   checks.push({
-    ok: Boolean(cookie),
-    label: cookie ? '已设置 TUTOR_SESSION' : '未设置 TUTOR_SESSION',
-    hint: '登录后从浏览器开发者工具复制 TUTOR_SESSION cookie 值'
+    ok: Boolean(apiToken || cookie),
+    label: apiToken
+      ? '已设置 TUTOR_API_TOKEN（教师接入令牌）'
+      : cookie ? '已设置 TUTOR_SESSION（会话 cookie）' : '未设置 TUTOR_API_TOKEN / TUTOR_SESSION',
+    hint: '在网站「我的 → Agent 接入令牌」创建令牌，并设置环境变量 TUTOR_API_TOKEN'
   })
-  if (cookie) {
+  if (apiToken || cookie) {
     try {
       const health = await fetch(`${base}/system/status`, { headers: { Accept: 'application/json' } })
       checks.push({ ok: health.ok, label: `接口连通（HTTP ${health.status}）`, hint: '检查 TUTOR_API_BASE 与网络' })
-      if (health.ok) {
+      if (health.ok && apiToken) {
+        const overview = await call('/admin/courseware/overview')
+        const count = Array.isArray(overview?.subjects) ? overview.subjects.length : 0
+        checks.push({
+          ok: true,
+          label: `令牌有效，可管理 ${count} 个课件科目`,
+          hint: '令牌过期或被吊销时请让老师重新创建'
+        })
+      } else if (health.ok && cookie) {
         const manifests = await call('/courseware/manifests')
         const count = Array.isArray(manifests?.items) ? manifests.items.length : 0
         checks.push({
@@ -270,7 +367,11 @@ async function doctor(options) {
         })
       }
     } catch (error) {
-      checks.push({ ok: false, label: `会话/连通性检查失败：${error.message}`, hint: '重新登录后更新 TUTOR_SESSION' })
+      checks.push({
+        ok: false,
+        label: `${apiToken ? '令牌' : '会话'}/连通性检查失败：${error.message}`,
+        hint: apiToken ? '确认令牌未过期且 TUTOR_API_BASE 正确' : '重新登录后更新 TUTOR_SESSION'
+      })
     }
   }
   if (options.subject) {
@@ -304,12 +405,18 @@ async function main() {
       return doctor(options)
     default:
       console.log(`用法：
-  node scripts/courseware-cli.mjs doctor                            # 自检：Node / 接口 / 会话 / 工作区
+  node scripts/courseware-cli.mjs doctor                            # 自检：Node / 接口 / 凭据 / 工作区
   node scripts/courseware-cli.mjs pull   --subject <科目> [--dir ./courseware]
   node scripts/courseware-cli.mjs status --subject <科目> [--dir ./courseware]
   node scripts/courseware-cli.mjs push   --subject <科目> [--dir ./courseware] [--dry-run]
 
-环境变量：TUTOR_SESSION（会话 cookie 值）、TUTOR_CSRF（CSRF token）、TUTOR_API_BASE（默认 http://127.0.0.1:8080/api/v1）`)
+环境变量：
+  TUTOR_API_TOKEN  教师接入令牌（推荐；网站「我的 → Agent 接入令牌」创建）
+  TUTOR_SESSION    会话 cookie 值（旧方式，与 TUTOR_CSRF 搭配）
+  TUTOR_CSRF       CSRF token（旧方式）
+  TUTOR_API_BASE   默认 http://127.0.0.1:8080/api/v1
+
+工作区根目录可放 answers.json（{ "逻辑路径": { "题号": { "answer": "…", "autoGrade": true } } }），推送时随文件提交答案。`)
       if (options._) process.exit(1)
   }
 }

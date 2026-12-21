@@ -14,6 +14,7 @@ import java.util.zip.ZipOutputStream;
 
 import com.tutorbase.courseware.CoursewareFailures;
 import com.tutorbase.courseware.storage.CoursewareStorage;
+import com.tutorbase.identity.ApiTokenContext;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -266,13 +267,14 @@ public class CoursewareTransferService {
     private void log(long teacherId, Long articleId, String action, String detailJson) {
         jdbc.sql("""
                 INSERT INTO public.course_operation_log
-                    (actor_account_id, action, teacher_account_id, article_id, detail)
-                VALUES (:teacherId, :action, :teacherId, :articleId, cast(:detail as jsonb))
+                    (actor_account_id, action, teacher_account_id, article_id, detail, api_token_id)
+                VALUES (:teacherId, :action, :teacherId, :articleId, cast(:detail as jsonb), :apiTokenId)
                 """)
                 .param("teacherId", teacherId)
                 .param("articleId", articleId)
                 .param("action", action)
                 .param("detail", detailJson)
+                .param("apiTokenId", ApiTokenContext.currentTokenId(), java.sql.Types.BIGINT)
                 .update();
     }
 

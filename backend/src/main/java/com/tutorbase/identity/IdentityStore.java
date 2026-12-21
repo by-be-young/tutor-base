@@ -177,6 +177,17 @@ final class IdentityStore {
                 .update();
     }
 
+    /** 改密码时一并吊销该账户的全部教师接入令牌，需要 Agent 侧换新令牌。 */
+    void revokeApiTokens(long accountId, Instant now) {
+        jdbc.sql("""
+                UPDATE public.account_api_token
+                SET revoked_at = :now
+                WHERE account_id = :accountId AND revoked_at IS NULL
+                """).param("now", dbTime(now))
+                .param("accountId", accountId)
+                .update();
+    }
+
     PasswordChangeResult setLearnerPassword(long learnerId, String passwordHash, Instant now) {
         String result = jdbc.sql("""
                 WITH target AS (

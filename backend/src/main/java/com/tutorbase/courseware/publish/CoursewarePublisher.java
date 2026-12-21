@@ -14,6 +14,7 @@ import com.tutorbase.courseware.CoursewareProperties;
 import com.tutorbase.courseware.storage.CoursewareHashes;
 import com.tutorbase.courseware.storage.CoursewareStorage;
 import com.tutorbase.courseware.storage.LocalFileStorage;
+import com.tutorbase.identity.ApiTokenContext;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
@@ -229,13 +230,14 @@ public class CoursewarePublisher {
 
         jdbc.sql("""
                 INSERT INTO public.course_operation_log
-                    (actor_account_id, action, teacher_account_id, detail)
-                VALUES (:teacherId, 'publish', :teacherId, cast(:detail as jsonb))
+                    (actor_account_id, action, teacher_account_id, detail, api_token_id)
+                VALUES (:teacherId, 'publish', :teacherId, cast(:detail as jsonb), :apiTokenId)
                 """)
                 .param("teacherId", teacherAccountId)
                 .param("detail", """
                         {"subject":"%s","version":%d,"articles":%d,"previousReleaseId":%d}
                         """.formatted(escape(subject), nextVersion, prepared.size(), currentReleaseId))
+                .param("apiTokenId", ApiTokenContext.currentTokenId(), java.sql.Types.BIGINT)
                 .update();
 
         notifications.notifyCopiersOfNewRelease(teacherAccountId, subject);

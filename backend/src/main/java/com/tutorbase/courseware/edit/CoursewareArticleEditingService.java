@@ -12,6 +12,7 @@ import com.tutorbase.courseware.publish.CoursewareArticleInput;
 import com.tutorbase.courseware.publish.CoursewarePublisher;
 import com.tutorbase.courseware.publish.CoursewareValidator;
 import com.tutorbase.courseware.storage.CoursewareStorage;
+import com.tutorbase.identity.ApiTokenContext;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -251,13 +252,14 @@ public class CoursewareArticleEditingService {
     private void log(long teacherId, String action, String subject, int version, long articleId, String mode) {
         jdbc.sql("""
                 INSERT INTO public.course_operation_log
-                    (actor_account_id, action, teacher_account_id, detail)
-                VALUES (:teacherId, :action, :teacherId, cast(:detail as jsonb))
+                    (actor_account_id, action, teacher_account_id, detail, api_token_id)
+                VALUES (:teacherId, :action, :teacherId, cast(:detail as jsonb), :apiTokenId)
                 """)
                 .param("teacherId", teacherId)
                 .param("action", action)
                 .param("detail", "{\"mode\":\"" + mode + "\",\"subject\":\"" + escape(subject)
                         + "\",\"version\":" + version + ",\"articleId\":" + articleId + "}")
+                .param("apiTokenId", ApiTokenContext.currentTokenId(), java.sql.Types.BIGINT)
                 .update();
     }
 

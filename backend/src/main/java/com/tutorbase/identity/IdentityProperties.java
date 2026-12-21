@@ -12,6 +12,8 @@ public record IdentityProperties(
         boolean cookieSecure,
         int publicMutationLimit,
         Duration publicMutationWindow,
+        int apiTokenRateLimit,
+        Duration apiTokenRateWindow,
         Bootstrap bootstrap) {
     public record Bootstrap(boolean enabled, String username, String password) {
     }

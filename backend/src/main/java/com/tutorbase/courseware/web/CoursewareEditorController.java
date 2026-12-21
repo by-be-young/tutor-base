@@ -11,6 +11,7 @@ import com.tutorbase.courseware.layout.CoursewareLayoutService;
 import com.tutorbase.courseware.layout.CoursewareTemplateService;
 import com.tutorbase.courseware.media.CoursewareMediaService;
 import com.tutorbase.courseware.publish.CoursewareArticleDeletionService;
+import com.tutorbase.courseware.publish.CoursewareArticleInput;
 import com.tutorbase.courseware.publish.CoursewarePublisher;
 import com.tutorbase.courseware.query.CoursewareOverviewService;
 import com.tutorbase.courseware.transfer.CoursewareTransferService;
@@ -96,7 +97,15 @@ public class CoursewareEditorController {
                 ? List.of()
                 : request.files().stream()
                         .map(file -> new CoursewareWorkspaceService.WorkspaceFile(
-                                file.logicalPath(), file.markdown()))
+                                file.logicalPath(), file.markdown(),
+                                file.answers() == null
+                                        ? null
+                                        : file.answers().stream()
+                                                .map(answer -> answer == null
+                                                        ? new CoursewareArticleInput.CoursewareAnswerInput(null, null, false)
+                                                        : new CoursewareArticleInput.CoursewareAnswerInput(
+                                                                answer.questionId(), answer.answer(), answer.autoGrade()))
+                                                .toList()))
                         .toList();
         CoursewareWorkspaceService.PushResult result = workspace.push(
                 teacherId(principal), request.subject(), request.baseVersion(), files, request.deletedPaths());
@@ -440,9 +449,18 @@ public class CoursewareEditorController {
     }
 
     record WorkspaceFilesResponse(java.util.Map<String, String> files) {
-    }    record WorkspaceFileRequest(
+    }
+
+    record WorkspaceAnswerRequest(
+            @NotBlank @Size(max = 200) String questionId,
+            @jakarta.validation.constraints.NotNull @Size(max = 50_000) String answer,
+            boolean autoGrade) {
+    }
+
+    record WorkspaceFileRequest(
             @NotBlank @Size(max = 500) String logicalPath,
-            @NotBlank @Size(max = 1_048_576) String markdown) {
+            @NotBlank @Size(max = 1_048_576) String markdown,
+            List<@Valid WorkspaceAnswerRequest> answers) {
     }
 
     record WorkspacePushRequest(

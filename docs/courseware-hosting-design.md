@@ -770,6 +770,17 @@ CLI 行为要点：
 - `push` 先比对服务端版本，本地 base 过期直接失败（要求先 pull）；`--dry-run` 只打印计划；
 - 推送走与在线编辑器完全相同的发布路径，因此布局校验、manifest、审计日志口径一致。
 
+### 8.14 教师接入令牌与 Agent 上传（2026-12-21）
+
+面向 AI Agent 的机器凭据，详细设计见 [agent-courseware-access-design.md](agent-courseware-access-design.md)，给老师的接口清单见 [agent-courseware-api.md](agent-courseware-api.md)。
+
+- 令牌：`tbt_pat_` + 43 位 Base64URL，只存 SHA-256 哈希与 hint；默认 30 天、最长 90 天；网页「我的 → Agent 接入令牌」创建/列表/吊销（`GET/POST /admin/api-tokens`、`DELETE /admin/api-tokens/{tokenId}`）；改密码、停用、吊销立即失效。
+- 认证：`Authorization: Bearer`，跳过会话与 CSRF，限流 120 次/分钟；携带 Bearer 即只按令牌认证（无效直接 `401 invalid_api_token`，不回退 cookie）。
+- 白名单：仅 `/admin/courseware/{workspace,articles,drafts,folders,media,templates,layouts,import,export,releases,overview}` 与 `/admin/articles/{id}/answer-keys`；其余 `403 api_token_scope_forbidden`。令牌仍以所属老师身份执行，数据隔离沿用 `principal.accountId()`。
+- `workspace/push` 扩展：`files[].answers` 出现即整体替换该篇答案；`baseVersion: 0` 在科目无发布版本时创建首版；`manifest` 对未发布科目仍返回 404，CLI 按 v0 空清单处理。
+- CLI：优先读取 `TUTOR_API_TOKEN`（旧 `TUTOR_SESSION` + `TUTOR_CSRF` 继续兼容）；新科目无需先 `pull` 即可 `push` 创建首版；工作区根目录 `answers.json` 随文件提交答案。
+- 审计：`course_operation_log.api_token_id` 指向 `account_api_token.id`（V27 迁移 `V27__teacher_api_tokens.sql`），网页会话操作为 `NULL`。
+
 ### 8.10 P4 学习记录快照（2026-10-31）
 
 V21 已给 `article_question_submissions` / `wrong_questions` 加了 `stem_snapshot`、`answer_snapshot`、

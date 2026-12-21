@@ -21,6 +21,12 @@
         </nav>
 
         <div class="admin-header__actions">
+          <router-link to="/admin/guide" class="admin-guide" :class="{ 'is-active': route.path === '/admin/guide' }"
+            aria-label="上传指南" title="上传指南">
+            <i class="fas fa-graduation-cap" aria-hidden="true"></i>
+            <span class="admin-guide__label">指南</span>
+          </router-link>
+
           <button type="button" class="admin-search" aria-label="搜索与跳转" @click="uiStore.openPalette()">
             <i class="fas fa-magnifying-glass" aria-hidden="true"></i>
             <span class="admin-search__label">搜索</span>
@@ -64,8 +70,8 @@
       </div>
     </header>
 
-    <!-- 页面标题：课件页由标签直接导航，不再重复标题 -->
-    <div v-if="route.name !== 'AdminCoursewareOverview'" class="admin-pagehead">
+    <!-- 页面标题：课件页由标签直接导航，不再重复标题；上传指南自带 Hero，也不需要页头标题 -->
+    <div v-if="route.name !== 'AdminCoursewareOverview' && route.name !== 'AdminUploadGuide'" class="admin-pagehead">
       <h1 class="admin-pagehead__title">{{ pageTitle }}</h1>
     </div>
 
@@ -312,6 +318,29 @@ onBeforeUnmount(() => {
   box-shadow: 2px 2px 0 var(--ink);
 }
 
+.admin-guide {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1.5px solid var(--ink);
+  background: var(--paper-1);
+  color: var(--text-2);
+  font-size: 0.8rem;
+  font-weight: 700;
+  white-space: nowrap;
+  transition: background var(--dur-fast), box-shadow var(--dur-fast), color var(--dur-fast);
+}
+
+.admin-guide:hover,
+.admin-guide.is-active {
+  background: var(--butter);
+  color: var(--ink);
+  box-shadow: 2px 2px 0 var(--ink);
+}
+
 .admin-search__kbd {
   pointer-events: none;
 }
@@ -485,6 +514,16 @@ onBeforeUnmount(() => {
   }
 
   .admin-search__kbd {
+    display: none;
+  }
+}
+
+@media (max-width: 620px) {
+  .admin-guide {
+    padding: 0 10px;
+  }
+
+  .admin-guide__label {
     display: none;
   }
 }

@@ -81,6 +81,10 @@
         </div>
 
         <footer class="modal__foot">
+          <router-link to="/admin/guide#manual" class="btn btn--warm btn--sm guide__foot-link" @click="$emit('close')">
+            <i class="fas fa-graduation-cap" aria-hidden="true"></i>
+            看图文上传指南
+          </router-link>
           <button type="button" class="btn btn--primary btn--sm" @click="$emit('close')">知道了</button>
         </footer>
       </div>
@@ -223,6 +227,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
 
 .guide__dl:hover {
   color: var(--text-2, #5b574e);
+}
+
+.guide__foot-link {
+  margin-right: auto;
 }
 
 @media (max-width: 560px) {

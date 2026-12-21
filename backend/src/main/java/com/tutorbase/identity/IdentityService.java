@@ -96,6 +96,7 @@ class IdentityService {
         Instant now = clock.instant();
         store.updatePassword(accountId, passwords.encode(newPassword), now);
         store.revokeOtherSessions(accountId, hash(currentToken), now);
+        store.revokeApiTokens(accountId, now);
     }
 
     @Transactional

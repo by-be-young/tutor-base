@@ -13,9 +13,34 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
         AdminAccountActivationController.class,
         AdminLearnerPasswordController.class,
         AdminLearnerImpersonationController.class,
-        TeacherApplicationController.class
+        TeacherApplicationController.class,
+        AdminApiTokenController.class
 })
 final class IdentityHttpExceptionHandler {
+    @ExceptionHandler(ApiTokenRateLimiter.RateLimited.class)
+    ResponseEntity<ProblemDetail> apiTokenRateLimited(
+            ApiTokenRateLimiter.RateLimited exception,
+            HttpServletRequest request) {
+        ProblemDetail problem = ApiProblem.create(HttpStatus.TOO_MANY_REQUESTS, "rate_limited", "请求过于频繁",
+                "令牌请求超过频率上限，请稍后重试。", request);
+        long retryAfter = Math.max(1, exception.retryAfter().toSeconds());
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header("Retry-After", Long.toString(retryAfter))
+                .body(problem);
+    }
+
+    @ExceptionHandler(ApiTokenService.InvalidRequest.class)
+    ProblemDetail apiTokenInvalidRequest(ApiTokenService.InvalidRequest exception, HttpServletRequest request) {
+        return ApiProblem.create(HttpStatus.BAD_REQUEST, "validation_failed", "令牌参数无效",
+                exception.getMessage(), request);
+    }
+
+    @ExceptionHandler(ApiTokenService.NotFound.class)
+    ProblemDetail apiTokenNotFound(ApiTokenService.NotFound exception, HttpServletRequest request) {
+        return ApiProblem.create(HttpStatus.NOT_FOUND, "api_token_not_found", "令牌不存在",
+                exception.getMessage(), request);
+    }
+
     @ExceptionHandler(IdentityRateLimiter.RateLimited.class)
     ResponseEntity<ProblemDetail> rateLimited(
             IdentityRateLimiter.RateLimited exception,

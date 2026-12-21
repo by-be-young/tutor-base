@@ -1,6 +1,7 @@
 package com.tutorbase.courseware.workspace;
 
 import java.nio.charset.StandardCharsets;
+import java.sql.Types;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -13,6 +14,7 @@ import com.tutorbase.courseware.publish.CoursewareArticleInput;
 import com.tutorbase.courseware.publish.CoursewarePublisher;
 import com.tutorbase.courseware.publish.CoursewareValidator;
 import com.tutorbase.courseware.storage.CoursewareStorage;
+import com.tutorbase.identity.ApiTokenContext;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -66,19 +68,24 @@ public class CoursewareWorkspaceService {
     /**
      * 推送变更：{@code files} 覆盖同路径、{@code deletedPaths} 从版本里移除，其余保持现状。
      *
+     * <p>{@code baseVersion = 0} 用于科目尚无发布版本（manifest 返回 404）的情况，创建首个版本。
+     * {@code files[].answers} 非空时按它替换该篇答案；为空时沿用库里已有答案（新篇为空答案）。
+     *
      * @param baseVersion 客户端看到的版本；与当前不一致返回 409
      */
     @Transactional
     public PushResult push(long teacherId, String subject, Integer baseVersion,
             List<WorkspaceFile> files, List<String> deletedPaths) {
-        SubjectHead head = head(teacherId, subject);
-        if (head == null) {
-            throw new CoursewareFailures.NotFound("该科目还没有发布版本：" + subject);
-        }
         if (baseVersion == null) {
             throw new CoursewareFailures.Validation(List.of("baseVersion 必填（先 pull 再 push）"));
         }
-        if (baseVersion != head.version()) {
+        SubjectHead head = head(teacherId, subject);
+        if (head == null) {
+            if (baseVersion != 0) {
+                throw new CoursewareFailures.VersionConflict(
+                        "该科目还没有发布版本，首次上传请使用 baseVersion=0（当前传入 " + baseVersion + "）");
+            }
+        } else if (baseVersion != head.version()) {
             throw new CoursewareFailures.VersionConflict(
                     "本地版本 " + baseVersion + " 已过期，当前版本 " + head.version());
         }
@@ -86,7 +93,7 @@ public class CoursewareWorkspaceService {
             throw new CoursewareFailures.Validation(List.of("没有需要推送的变更"));
         }
 
-        List<Entry> current = entries(head.releaseId());
+        List<Entry> current = head == null ? List.of() : entries(head.releaseId());
         Map<String, WorkspaceFile> byPath = new LinkedHashMap<>();
         List<String> errors = new ArrayList<>();
         for (WorkspaceFile file : files == null ? List.<WorkspaceFile>of() : files) {
@@ -99,7 +106,10 @@ public class CoursewareWorkspaceService {
                 errors.add("正文为空：" + path);
                 continue;
             }
-            if (byPath.put(path, new WorkspaceFile(path, file.markdown())) != null) {
+            if (!validAnswers(file.answers(), path, errors)) {
+                continue;
+            }
+            if (byPath.put(path, new WorkspaceFile(path, file.markdown(), file.answers())) != null) {
                 errors.add("同一路径出现多次：" + path);
             }
             for (String error : layouts.validate(file.markdown())) {
@@ -133,8 +143,12 @@ public class CoursewareWorkspaceService {
             if (change != null) {
                 changed.add(entry.logicalPath());
             }
+            List<CoursewareArticleInput.CoursewareAnswerInput> answers =
+                    change != null && change.answers() != null
+                            ? change.answers()
+                            : answersFor(entry.articleId(), markdown);
             articles.add(new CoursewareArticleInput(entry.articleId(), entry.legacyArticleId(), entry.title(),
-                    entry.series(), entry.logicalPath(), markdown, answersFor(entry.articleId(), markdown)));
+                    entry.series(), entry.logicalPath(), markdown, answers));
         }
         for (WorkspaceFile change : byPath.values()) {
             if (current.stream().anyMatch(entry -> entry.logicalPath().equals(change.logicalPath()))) {
@@ -142,18 +156,40 @@ public class CoursewareWorkspaceService {
             }
             changed.add(change.logicalPath());
             long articleId = nextArticleId(teacherId);
+            List<CoursewareArticleInput.CoursewareAnswerInput> answers = change.answers() != null
+                    ? change.answers()
+                    : answersFor(null, change.markdown());
             articles.add(new CoursewareArticleInput(articleId, null, titleOf(change.logicalPath()), subject,
-                    change.logicalPath(), change.markdown(), answersFor(null, change.markdown())));
+                    change.logicalPath(), change.markdown(), answers));
         }
         if (articles.isEmpty()) {
             throw new CoursewareFailures.Validation(List.of("推送后该科目没有任何课件"));
         }
 
-        CoursewarePublisher.Published published = publisher.publish(teacherId, subject, baseVersion, articles);
+        CoursewarePublisher.Published published = publisher.publish(
+                teacherId, subject, head == null ? null : baseVersion, articles);
         log(teacherId, "{\"subject\":\"" + escape(subject) + "\",\"changed\":" + changed.size()
                 + ",\"deleted\":" + removed.size() + ",\"version\":" + published.version() + "}");
         return new PushResult(published.version(), articles.size(), changed.size(), removed.size(),
                 changed, removed);
+    }
+
+    private static boolean validAnswers(List<CoursewareArticleInput.CoursewareAnswerInput> answers, String path,
+            List<String> errors) {
+        if (answers == null) {
+            return true;
+        }
+        for (CoursewareArticleInput.CoursewareAnswerInput answer : answers) {
+            if (answer == null || answer.questionId() == null || answer.questionId().isBlank()) {
+                errors.add("答案项缺少 questionId：" + path);
+                return false;
+            }
+            if (answer.answer() == null) {
+                errors.add("答案项缺少 answer：" + path);
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
@@ -321,11 +357,12 @@ public class CoursewareWorkspaceService {
     private void log(long teacherId, String detailJson) {
         jdbc.sql("""
                 INSERT INTO public.course_operation_log
-                    (actor_account_id, action, teacher_account_id, detail)
-                VALUES (:teacherId, 'git_push', :teacherId, cast(:detail as jsonb))
+                    (actor_account_id, action, teacher_account_id, detail, api_token_id)
+                VALUES (:teacherId, 'git_push', :teacherId, cast(:detail as jsonb), :apiTokenId)
                 """)
                 .param("teacherId", teacherId)
                 .param("detail", detailJson)
+                .param("apiTokenId", ApiTokenContext.currentTokenId(), Types.BIGINT)
                 .update();
     }
 
@@ -357,8 +394,12 @@ public class CoursewareWorkspaceService {
             List<Entry> entries) {
     }
 
-    /** 一份待推送的正文。 */
-    public record WorkspaceFile(String logicalPath, String markdown) {
+    /** 一份待推送的正文；{@code answers} 为空表示沿用库里已有答案。 */
+    public record WorkspaceFile(String logicalPath, String markdown,
+            List<CoursewareArticleInput.CoursewareAnswerInput> answers) {
+        public WorkspaceFile(String logicalPath, String markdown) {
+            this(logicalPath, markdown, null);
+        }
     }
 
     /** 推送结果。 */

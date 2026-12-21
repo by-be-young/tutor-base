@@ -27,6 +27,7 @@
   通过 `X-CSRF-TOKEN` header 回传。CSRF token 不写入 localStorage，也不向其他 origin 暴露。
 - 未认证返回 `401 unauthenticated`；已认证但无权访问返回 `403 forbidden`，不得用 404 掩盖所有授权错误。
 - 登录错误统一返回 `invalid_credentials`，不暴露用户名是否存在。
+- 除浏览器会话外，课件上传相关管理端接口额外接受**教师接入令牌**（`Authorization: Bearer tbt_pat_...`，见第 10 节）：令牌请求跳过会话读取与 CSRF 校验，只按令牌认证，不回退到 cookie；携带 `Authorization: Bearer` 时令牌无效直接 `401 invalid_api_token`。
 
 ## 3. 成功响应
 
@@ -305,3 +306,15 @@
   | `courseware_storage_unavailable` | 503 | 课件正文卷/对象存储不可写或不可读（环境问题，非内容问题） |
 
 - 旧接口：`/admin/courseware-claims*` 已标记 `deprecated`，P4 阶段下线；期间保持只读兼容。
+
+## 10. 教师接入令牌与 Agent 上传（2026-12-21）
+
+- 令牌格式 `tbt_pat_` + 43 位 Base64URL（32 字节随机数）；服务端只存 SHA-256 哈希与脱敏 `hint`（前 12 位 + `…` + 后 4 位），明文只在创建响应返回一次。
+- 管理接口仅限网页会话（+CSRF）：`GET/POST /admin/api-tokens`、`DELETE /admin/api-tokens/{tokenId}`（`204`；非本人或不存在 `404 api_token_not_found`）。默认 30 天、最长 90 天；修改密码、停用账号、吊销后立即失效。
+- 令牌认证走 `Authorization: Bearer`，不需要 cookie 与 `X-CSRF-TOKEN`；默认限流 120 次/分钟（`tutorbase.identity.api-token-rate-limit` / `api-token-rate-window`）。
+- 路径白名单：`/api/v1/admin/courseware/{workspace/,articles,drafts,folders,media,templates,layouts,import,export,releases,overview}` 与 `^/api/v1/admin/articles/\d+/answer-keys$`；白名单外的管理端接口返回 `403 api_token_scope_forbidden`。
+- 令牌以所属老师身份执行，所有课件查询与写入继续按 `principal.accountId()` 隔离，老师之间互相不可见、不可改。
+- `workspace/push` 扩展：`files[].answers`（`{ questionId, answer, autoGrade }[]`，出现即整体替换该篇答案，不传保留原答案）；`baseVersion: 0` 用于还没有发布版本的科目创建首版。
+- 审计：`course_operation_log.api_token_id` 记录本次操作使用的令牌；网页会话操作该列为 `NULL`。
+- 错误码：`invalid_api_token`（401）、`api_token_scope_forbidden`（403）、`api_token_not_found`（404）、`rate_limited`（429，带 `Retry-After`）。
+- 面向老师的接口清单见 [agent-courseware-api.md](agent-courseware-api.md)，设计说明见 [agent-courseware-access-design.md](agent-courseware-access-design.md)。

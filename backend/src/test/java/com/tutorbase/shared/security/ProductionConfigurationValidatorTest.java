@@ -50,6 +50,8 @@ class ProductionConfigurationValidatorTest {
                 secureCookie,
                 10,
                 Duration.ofMinutes(1),
+                120,
+                Duration.ofMinutes(1),
                 new IdentityProperties.Bootstrap(bootstrap, "young", ""));
     }
 }

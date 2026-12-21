@@ -1,0 +1,120 @@
+/* 教师上传指南：界面示意图（mock screenshot）共用样式。
+   所有类名以 gm- 开头，只在指南页的示意图内使用。 */
+
+.gm-root {
+  font-family: var(--font-body);
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ink);
+  text-align: left;
+}
+
+.gm-panel {
+  border: 1.5px solid var(--ink);
+  border-radius: 14px;
+  background: var(--paper-1);
+}
+
+.gm-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1.5px solid var(--ink);
+  border-radius: 999px;
+  background: var(--paper-1);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+  white-space: nowrap;
+  box-shadow: 2px 2px 0 var(--ink);
+}
+
+.gm-btn--primary { background: var(--vermilion); color: #fff; }
+.gm-btn--soft { background: var(--lime); }
+.gm-btn--warm { background: var(--butter); }
+.gm-btn--sky { background: var(--sky); }
+.gm-btn--ghost { background: transparent; border-color: transparent; box-shadow: none; color: var(--text-2); }
+.gm-btn--sm { height: 22px; padding: 0 8px; font-size: 10px; }
+
+.gm-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 8px;
+  border: 1.5px solid var(--ink);
+  border-radius: 999px;
+  background: var(--paper-1);
+  color: var(--ink);
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.gm-chip--lime { background: var(--lime); }
+.gm-chip--amber { background: var(--butter); }
+.gm-chip--coral { background: #ffd9cf; }
+.gm-chip--sky { background: var(--sky); }
+.gm-chip--cobalt { background: var(--cobalt); color: #fff; }
+.gm-chip--muted { background: var(--paper-2); color: var(--text-3); }
+
+.gm-input {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1.5px solid var(--ink);
+  border-radius: 10px;
+  background: var(--paper-1);
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.gm-input--focus {
+  box-shadow: 2px 2px 0 var(--ink);
+  background: #fff;
+}
+
+.gm-input i,
+.gm-input .fa-caret-down {
+  margin-left: auto;
+  font-size: 10px;
+  color: var(--text-3);
+}
+
+.gm-code {
+  font-family: var(--font-mono);
+}
+
+/* 高亮圈：示意“点这里” */
+.gm-hot {
+  position: relative;
+  outline: 3px solid var(--vermilion);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 7px rgba(237, 75, 42, 0.16), 2px 2px 0 var(--ink);
+  animation: gm-hot 2.4s ease-in-out infinite;
+}
+
+@keyframes gm-hot {
+  0%, 100% { box-shadow: 0 0 0 4px rgba(237, 75, 42, 0.12), 2px 2px 0 var(--ink); }
+  50% { box-shadow: 0 0 0 9px rgba(237, 75, 42, 0.22), 2px 2px 0 var(--ink); }
+}
+
+.gm-pin-host {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.gm-dots-bg {
+  background-color: var(--paper-0);
+  background-image: radial-gradient(rgba(28, 26, 20, 0.12) 1px, transparent 1.3px);
+  background-size: 16px 16px;
+}

@@ -37,6 +37,11 @@ public final class SessionCsrfFilter extends OncePerRequestFilter {
             chain.doFilter(request, response);
             return;
         }
+        if (Boolean.TRUE.equals(request.getAttribute(ApiTokenAuthenticationFilter.AUTHENTICATED_ATTRIBUTE))) {
+            // Bearer 令牌不会被浏览器自动附带，不存在 CSRF 面。
+            chain.doFilter(request, response);
+            return;
+        }
         String sessionToken = sessions.cookie(request);
         if (identity.validCsrf(sessionToken, request.getHeader("X-CSRF-TOKEN"))) {
             chain.doFilter(request, response);

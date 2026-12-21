@@ -5,6 +5,7 @@ import java.util.List;
 
 import com.tutorbase.courseware.CoursewareFailures;
 import com.tutorbase.courseware.CoursewareTitles;
+import com.tutorbase.identity.ApiTokenContext;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -66,8 +67,8 @@ public class CoursewareArticleDeletionService {
 
         jdbc.sql("""
                 INSERT INTO public.course_operation_log
-                    (actor_account_id, action, teacher_account_id, article_id, detail)
-                VALUES (:teacherId, 'delete', :teacherId, :articleId, cast(:detail as jsonb))
+                    (actor_account_id, action, teacher_account_id, article_id, detail, api_token_id)
+                VALUES (:teacherId, 'delete', :teacherId, :articleId, cast(:detail as jsonb), :apiTokenId)
                 """)
                 .param("teacherId", teacherAccountId)
                 .param("articleId", articleId)
@@ -75,6 +76,7 @@ public class CoursewareArticleDeletionService {
                         {"subject":"%s","title":"%s","logicalPath":"%s","wasPublished":%s,"version":%d}
                         """.formatted(escape(subject), escape(title), escape(logicalPath), published != null,
                         publishedVersion))
+                .param("apiTokenId", ApiTokenContext.currentTokenId(), java.sql.Types.BIGINT)
                 .update();
 
         return new Deleted(articleId, subject, title, logicalPath, published != null, publishedVersion,

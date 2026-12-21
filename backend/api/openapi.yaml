@@ -2667,8 +2667,10 @@ paths:
     get:
       operationId: getCoursewareWorkspaceManifest
       summary: Git 工作区清单（只含路径与 hash，无正文）
+      description: 科目还没有发布版本时返回 404 `courseware_not_found`；客户端按 v0 空清单处理，push 时传 `baseVersion=0` 创建首版。
       security:
         - sessionCookie: []
+        - bearerToken: []
       parameters:
         - name: subject
           in: query
@@ -2694,6 +2696,7 @@ paths:
       summary: 拉取正文（路径 → markdown）
       security:
         - sessionCookie: []
+        - bearerToken: []
       parameters:
         - name: subject
           in: query
@@ -2719,9 +2722,13 @@ paths:
       summary: 推送变更并发布新版本
       description: >-
         `files` 覆盖同路径、`deletedPaths` 移除、其余保持现状。`baseVersion` 与当前版本不一致返回 409；
+        科目还没有发布版本时传 `baseVersion: 0` 创建首版。`files[].answers` 可选，出现即整体替换该篇的参考答案
+        （不传则保留原有答案）；`questionId` 必须对应正文里的题目，否则 400。答案条数有上限，超出返回 400。
         布局 id 未注册或残留模板变量返回 400。一次推送即一个 release，与在线编辑器走同一条发布路径。
+        网页会话需带 CSRF 头；使用 `Authorization: Bearer tbt_pat_...` 时不需要。
       security:
         - sessionCookie: []
+        - bearerToken: []
       parameters:
         - $ref: '#/components/parameters/CsrfHeader'
       requestBody:
@@ -2746,6 +2753,81 @@ paths:
         '404':
           $ref: '#/components/responses/Problem'
         '409':
+          $ref: '#/components/responses/Problem'
+        '429':
+          $ref: '#/components/responses/Problem'
+
+  /admin/api-tokens:
+    get:
+      operationId: listTeacherApiTokens
+      summary: 列出我的教师接入令牌（仅网页会话）
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: 令牌列表（只含 hint，不含明文令牌）。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TeacherApiTokenList'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+    post:
+      operationId: createTeacherApiToken
+      summary: 创建教师接入令牌（仅网页会话）
+      description: >-
+        明文令牌只在创建响应返回一次，服务端仅保存 SHA-256 哈希。默认 30 天，最长 90 天。
+        令牌只能访问本人的课件接口；修改密码、停用账号或吊销后立即失效。
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTeacherApiTokenRequest'
+      responses:
+        '201':
+          description: 创建成功（含明文令牌）。
+          headers:
+            Location:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreatedTeacherApiToken'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+  /admin/api-tokens/{tokenId}:
+    delete:
+      operationId: revokeTeacherApiToken
+      summary: 吊销教师接入令牌（仅网页会话）
+      description: 只能吊销本人的令牌；非本人或不存在返回 404 `api_token_not_found`。
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+        - name: tokenId
+          in: path
+          required: true
+          schema: { type: integer, format: int64, minimum: 1 }
+      responses:
+        '204':
+          description: 已吊销。
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
           $ref: '#/components/responses/Problem'
 
   /admin/courseware/overview:
@@ -2935,6 +3017,16 @@ components:
       type: apiKey
       in: cookie
       name: __Host-TUTOR_SESSION
+    bearerToken:
+      type: http
+      scheme: bearer
+      bearerFormat: tbt_pat_<43位Base64URL>
+      description: >-
+        教师接入令牌（在「我的 → Agent 接入令牌」创建，形如 `tbt_pat_...`）。
+        仅放行课件上传相关路径（`/admin/courseware/{workspace,articles,drafts,folders,media,templates,layouts,import,export,releases,overview}`
+        与 `/admin/articles/{id}/answer-keys`），其余管理端接口返回 403 `api_token_scope_forbidden`。
+        无效/过期/吊销返回 401 `invalid_api_token`，超频返回 429 `rate_limited`；请求不需要 CSRF 头。
+        携带 `Authorization: Bearer` 时只按令牌认证，不会回退到会话 cookie。
   responses:
     Problem:
       description: The request could not be completed.
@@ -5157,6 +5249,108 @@ components:
         markdown:
           type: string
           maxLength: 1048576
+        answers:
+          type: array
+          description: 可选；出现即整体替换该篇参考答案，不传则保留原有答案。
+          items:
+            $ref: '#/components/schemas/CoursewareWorkspaceAnswer'
+    CoursewareWorkspaceAnswer:
+      type: object
+      additionalProperties: false
+      required: [questionId, answer]
+      properties:
+        questionId:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: 对应正文题目块的题目 id。
+        answer:
+          type: string
+          maxLength: 50000
+        autoGrade:
+          type: boolean
+          default: false
+    TeacherApiToken:
+      type: object
+      additionalProperties: false
+      required: [id, name, hint, scopes, createdAt, expiresAt, lastUsedAt, revokedAt, status]
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+        hint:
+          type: string
+          description: 脱敏展示，形如 `tbt_pat_AbCd…9xQz`。
+        scopes:
+          type: array
+          items:
+            type: string
+          example: [courseware]
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+        lastUsedAt:
+          type: [string, 'null']
+          format: date-time
+        revokedAt:
+          type: [string, 'null']
+          format: date-time
+        status:
+          type: string
+          enum: [active, expired, revoked]
+    TeacherApiTokenList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/TeacherApiToken'
+    CreateTeacherApiTokenRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 60
+        expiresInDays:
+          type: integer
+          minimum: 1
+          maximum: 90
+          default: 30
+    CreatedTeacherApiToken:
+      type: object
+      additionalProperties: false
+      required: [id, name, token, hint, scopes, expiresAt, createdAt]
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+        token:
+          type: string
+          description: 明文令牌，只返回这一次。
+        hint:
+          type: string
+        scopes:
+          type: array
+          items:
+            type: string
+        expiresAt:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
     CoursewareWorkspacePushRequest:
       type: object
       additionalProperties: false
