@@ -54,6 +54,23 @@ test('courseware cli pushes a new subject with token and answers from v0', async
       if (!state.published) return send(404, { code: 'courseware_not_found' })
       return send(200, { files: Object.fromEntries(state.files) })
     }
+    if (url.pathname === '/api/v1/admin/courseware/workspace/validate' && req.method === 'POST') {
+      const body = call.body
+      return send(200, {
+        ok: true,
+        currentVersion: state.version,
+        errors: [],
+        warnings: [],
+        files: (body.files || []).map(file => ({
+          logicalPath: file.logicalPath,
+          questionCount: 1,
+          answerCount: file.answers?.length || 0,
+          warnings: []
+        })),
+        changedPaths: (body.files || []).map(file => file.logicalPath),
+        deletedPaths: body.deletedPaths || []
+      })
+    }
     if (url.pathname === '/api/v1/admin/courseware/workspace/push' && req.method === 'POST') {
       const body = call.body
       assert.equal(body.baseVersion, 0)
@@ -90,6 +107,15 @@ test('courseware cli pushes a new subject with token and answers from v0', async
     const doctor = await runCli(['doctor'], env)
     assert.equal(doctor.code, 0, doctor.stderr)
     assert.match(doctor.stdout, /令牌有效，可管理 1 个课件科目/)
+
+    // 先单独预检：只调 validate，不发布
+    const validate = await runCli(['validate', '--subject', SUBJECT, '--dir', workspace], env)
+    assert.equal(validate.code, 0, validate.stderr)
+    assert.match(validate.stdout, /预检通过/)
+    const validateCall = calls.find(call => call.url.endsWith('/workspace/validate'))
+    assert.equal(validateCall.body.files[0].logicalPath, FIRST_PATH)
+    assert.equal(validateCall.body.baseVersion, 0)
+    assert.ok(!calls.some(call => call.url.endsWith('/workspace/push')))
 
     // 新科目无需先 pull：直接 push 用 baseVersion=0 创建首版
     const push = await runCli(['push', '--subject', SUBJECT, '--dir', workspace], env)
@@ -130,6 +156,8 @@ test('courseware cli pushes a new subject with token and answers from v0', async
     const dryRun = await runCli(['push', '--subject', SUBJECT, '--dir', workspace, '--dry-run'], env)
     assert.equal(dryRun.code, 0, dryRun.stderr)
     assert.match(dryRun.stdout, /含答案/)
+    assert.match(dryRun.stdout, /预检通过/)
+    assert.ok(calls.some(call => call.url.endsWith('/workspace/validate') && call.body.files[0].answers[0].answer === '二'))
   } finally {
     server.close()
     rmSync(workspace, { recursive: true, force: true })

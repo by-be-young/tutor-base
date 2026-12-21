@@ -449,7 +449,8 @@ npm run preview
 - **公共题干占位符** `【题干N-M】` —— 大题公共题干（如阅读材料、完形填空段落），区间内每题的错题本内容都会包含它
 
 错题本展示的题干由课件原文现场解析，因此**每道题都必须有可定位的 `【题干N】`**，
-编号要与 `【@N】` 一一对应。改完课件后运行 `npm run test:courseware` 校验。
+编号要与 `【@N】` 一一对应。改完课件后运行 `npm run test:frontend`，或让 AI 调服务端预检接口
+`POST /api/v1/admin/courseware/workspace/validate`（在线说明见 `public/agent/agent-guide.md`）。
 
 ```markdown
 ### 例题 1

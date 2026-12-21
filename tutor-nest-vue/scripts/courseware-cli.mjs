@@ -5,8 +5,9 @@
  * 仓库里只有 Markdown，正文与版本仍托管在服务端：
  *   node scripts/courseware-cli.mjs doctor                            # 自检环境与凭据
  *   node scripts/courseware-cli.mjs pull --subject 高中化学 --dir ./courseware
- *   node scripts/courseware-cli.mjs status --subject 高中化学 --dir ./courseware
- *   node scripts/courseware-cli.mjs push --subject 高中化学 --dir ./courseware [--dry-run]
+ *   node scripts/courseware-cli.mjs status   --subject 高中化学 --dir ./courseware
+ *   node scripts/courseware-cli.mjs validate --subject 高中化学 --dir ./courseware
+ *   node scripts/courseware-cli.mjs push     --subject 高中化学 --dir ./courseware [--dry-run]
  *
  * 鉴权（二选一，令牌优先）：
  *   $env:TUTOR_API_TOKEN='tbt_pat_...'     # 老师网页「我的 → Agent 接入令牌」创建，推荐给 Agent 用
@@ -270,10 +271,9 @@ async function status(options) {
   if (!added.length && !modified.length && !deleted.length) console.log('没有差异。')
 }
 
-async function push(options) {
+async function collectChanges(options) {
   const subject = requireOption(options, 'subject')
   const dir = resolve(options.dir || './courseware')
-  const dryRun = Boolean(options['dry-run'])
   const manifest = await fetchManifest(subject)
   const state = readState(dir)
 
@@ -302,6 +302,45 @@ async function push(options) {
     }
   }
   const deletedPaths = [...remote.keys()].filter(path => !local.has(path))
+  return { subject, dir, manifest, state, local, files, deletedPaths, answersHashes }
+}
+
+function printValidation(report) {
+  for (const warning of report?.warnings || []) console.log(`  ! ${warning}`)
+  for (const error of report?.errors || []) console.log(`  ✗ ${error}`)
+}
+
+async function runValidation(change) {
+  return call('/admin/courseware/workspace/validate', {
+    method: 'POST',
+    body: {
+      subject: change.subject,
+      baseVersion: change.manifest.version,
+      files: change.files,
+      deletedPaths: change.deletedPaths
+    }
+  })
+}
+
+async function validate(options) {
+  const change = await collectChanges(options)
+  if (!change.files.length && !change.deletedPaths.length) {
+    console.log('没有需要校验的变更。')
+    return
+  }
+  console.log(`校验 ${change.files.length} 篇、删除 ${change.deletedPaths.length} 篇（base v${change.manifest.version}）`)
+  const report = await runValidation(change)
+  printValidation(report)
+  if (!report.ok) {
+    process.exit(1)
+  }
+  console.log(`✓ 预检通过（${report.files?.length ?? change.files.length} 篇；警告 ${report.warnings?.length ?? 0} 条）`)
+}
+
+async function push(options) {
+  const change = await collectChanges(options)
+  const { subject, dir, manifest, state, local, files, deletedPaths, answersHashes } = change
+  const dryRun = Boolean(options['dry-run'])
   if (!files.length && !deletedPaths.length) {
     console.log('没有需要推送的变更。')
     return
@@ -311,6 +350,12 @@ async function push(options) {
   if (dryRun) {
     files.forEach(file => console.log(`  ~ ${file.logicalPath}${file.answers ? '（含答案）' : ''}`))
     deletedPaths.forEach(path => console.log(`  - ${path}`))
+    const report = await runValidation(change)
+    printValidation(report)
+    if (!report.ok) {
+      fail('预检未通过，按上面的错误修正后再 push')
+    }
+    console.log(`✓ 预检通过（警告 ${report.warnings?.length ?? 0} 条）`)
     return
   }
 
@@ -399,6 +444,8 @@ async function main() {
       return pull(options)
     case 'status':
       return status(options)
+    case 'validate':
+      return validate(options)
     case 'push':
       return push(options)
     case 'doctor':
@@ -406,9 +453,10 @@ async function main() {
     default:
       console.log(`用法：
   node scripts/courseware-cli.mjs doctor                            # 自检：Node / 接口 / 凭据 / 工作区
-  node scripts/courseware-cli.mjs pull   --subject <科目> [--dir ./courseware]
-  node scripts/courseware-cli.mjs status --subject <科目> [--dir ./courseware]
-  node scripts/courseware-cli.mjs push   --subject <科目> [--dir ./courseware] [--dry-run]
+  node scripts/courseware-cli.mjs pull     --subject <科目> [--dir ./courseware]
+  node scripts/courseware-cli.mjs status   --subject <科目> [--dir ./courseware]
+  node scripts/courseware-cli.mjs validate --subject <科目> [--dir ./courseware]
+  node scripts/courseware-cli.mjs push     --subject <科目> [--dir ./courseware] [--dry-run]
 
 环境变量：
   TUTOR_API_TOKEN  教师接入令牌（推荐；网站「我的 → Agent 接入令牌」创建）

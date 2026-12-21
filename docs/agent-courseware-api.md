@@ -30,9 +30,9 @@ $env:TUTOR_API_TOKEN = 'tbt_pat_...'
 
 ---
 
-## 2. 最常见：两步把一批课件上传并发布
+## 2. 最常见：三步把一批课件预检并上传发布
 
-适用场景：Agent 已经在本地整理好若干 `.md`（以及每篇的答案），要一次写入并立即对学员生效。
+适用场景：Agent 已经整理好若干 `.md`（以及每篇的答案），要一次写入并立即对学员生效。不需要把仓库拉到本地，只要能让 AI 发 HTTP 请求或读网页文档即可。
 
 ### 第 1 步：查当前版本
 
@@ -68,7 +68,35 @@ Authorization: Bearer <令牌>
 
 > `contentHash` 是正文 UTF-8 字节的 `sha256:<hex>`。和本地文件哈希一致的文件不用放进下一步的 `files`。
 
-### 第 2 步：推送变更（一次请求 = 一个新版本）
+### 第 2 步：先预检，不写库
+
+```http
+POST /api/v1/admin/courseware/workspace/validate
+Authorization: Bearer <令牌>
+Content-Type: application/json
+```
+
+请求体与下一步 `push` 相同，`baseVersion` 可省略。始终返回 `200`：
+
+```json
+{
+  "ok": true,
+  "currentVersion": 7,
+  "errors": [],
+  "warnings": ["高中化学/一轮/原电池.md → 第 5 行的题干/作答标记被缩进，可能被渲染成代码块，请顶格书写"],
+  "files": [
+    { "logicalPath": "高中化学/一轮/原电池.md", "questionCount": 1, "answerCount": 1, "warnings": [] }
+  ],
+  "changedPaths": ["高中化学/一轮/原电池.md"],
+  "deletedPaths": []
+}
+```
+
+- `ok: false`：按 `errors[]` 修正到 `ok: true` 再推送；`warnings[]` 不阻塞发布，但建议一并改掉。
+- 预检与 `push` 使用同一套路径、正文、答案、布局规则，并额外检查缩进、题号缺号、混用 `【@】`/`【@N】`、题干过短等常见格式问题。
+- 预检不写入任何版本、正文或答案；版本冲突（`baseVersion` 与当前不一致）也会在这里提前指出。
+
+### 第 3 步：推送变更（一次请求 = 一个新版本）
 
 ```http
 POST /api/v1/admin/courseware/workspace/push
@@ -131,7 +159,7 @@ Content-Type: application/json
 | HTTP / code | 含义 | Agent 该怎么做 |
 | --- | --- | --- |
 | `409 courseware_release_conflict` | 老师（或另一个 Agent）刚发布了新版本，`baseVersion` 过期 | 重新执行第 1 步拿新 `version`，比对后重试 |
-| `400 courseware_validation_failed` | 正文或答案校验失败，`errors[]` 逐条说明 | 按 `errors` 修正后再推 |
+| `400 courseware_validation_failed` | 正文或答案校验失败，`errors[]` 逐条说明 | 按 `errors` 修正后再推；可先用 `workspace/validate` 预检 |
 | `413 courseware_quota_exceeded` | 老师的存储配额满了 | 告诉老师，不要重试 |
 | `401 invalid_api_token` | 令牌无效 / 过期 / 吊销 / 老师改过密码 | 告诉老师重新创建令牌 |
 | `403 api_token_scope_forbidden` | 调用了令牌不允许的接口 | 只使用本清单里的接口 |
@@ -231,7 +259,17 @@ file=<二进制>; fileName=cell-diagram.png
 | 布局 | 使用了 `<!-- @layout:X -->` 时，布局 id 必须是 `GET /admin/courseware/layouts` 里启用的；不得残留 `{{…}}` 模板变量 |
 
 完整排版规则（题干写法、布局 A/B/C、化学式、选项格式等）见
-[`tutor-nest-vue/docs/文章格式规范.md`](../tutor-nest-vue/docs/文章格式规范.md)。
+[`tutor-nest-vue/docs/文章格式规范.md`](../tutor-nest-vue/docs/文章格式规范.md)；
+面向没有仓库的老师 / AI 的在线单文件版：`https://staging-learn.be-young.top/agent/agent-guide.md`。
+
+`workspace/validate` 额外给出的 `warnings[]`（不阻塞发布，建议修正）：
+
+| 警告 | 说明 |
+| --- | --- |
+| 题干/作答标记被缩进 | 行首 4 空格或 Tab 会被渲染成代码块，`【题干N】`、`【@N】` 必须顶格 |
+| 题号不连续 | 发布允许缺号，但新课件建议从 1 连续编号 |
+| 混用 `【@】` 与 `【@N】` | 统一改成带编号的 `【@N】` |
+| 题干少于 5 个字符 | 错题本里可能看不清，补充完整题干 |
 
 ---
 
@@ -269,11 +307,12 @@ file=<二进制>; fileName=cell-diagram.png
 ## 6. Agent 操作约定
 
 1. **先读后写**：任何覆盖前先 `GET workspace/manifest` 或 `GET articles/{articleId}`，不要凭记忆改。
-2. **只动老师要求的内容**：`deletedPaths` 必须由老师明确同意再传；不删本地没有的线上文件（`push` 本身也不会自动删）。
-3. **版本冲突不硬闯**：拿到 `409` 先重新拉清单；如果老师同时在网页上编辑，告诉老师当前差异，由老师决定。
-4. **令牌不进日志**：命令输出、提交记录、聊天回复里都不要回显令牌；只从环境变量读取。
-5. **失败要说清楚**：把 `code`、`errors[]` 和出错的 `logicalPath` 原样反馈给老师。
-6. **不碰这些接口**：学员管理、批阅、分享、获取、通知、维护、令牌管理——令牌调用它们只会得到 `403 api_token_scope_forbidden`。
+2. **先预检再推送**：`POST workspace/validate` 返回 `ok: true` 后再 `push`；`warnings[]` 也尽量清零。
+3. **只动老师要求的内容**：`deletedPaths` 必须由老师明确同意再传；不删本地没有的线上文件（`push` 本身也不会自动删）。
+4. **版本冲突不硬闯**：拿到 `409` 先重新拉清单；如果老师同时在网页上编辑，告诉老师当前差异，由老师决定。
+5. **令牌不进日志**：命令输出、提交记录、聊天回复里都不要回显令牌；只从环境变量读取。
+6. **失败要说清楚**：把 `code`、`errors[]` 和出错的 `logicalPath` 原样反馈给老师。
+7. **不碰这些接口**：学员管理、批阅、分享、获取、通知、维护、令牌管理——令牌调用它们只会得到 `403 api_token_scope_forbidden`。
 
 ---
 
@@ -287,10 +326,14 @@ $env:TUTOR_API_TOKEN = 'tbt_pat_...'
 
 node tutor-nest-vue/scripts/courseware-cli.mjs doctor
 node tutor-nest-vue/scripts/courseware-cli.mjs pull   --subject 高中化学 --dir ./courseware
-node tutor-nest-vue/scripts/courseware-cli.mjs status --subject 高中化学 --dir ./courseware
-node tutor-nest-vue/scripts/courseware-cli.mjs push   --subject 高中化学 --dir ./courseware --dry-run
-node tutor-nest-vue/scripts/courseware-cli.mjs push   --subject 高中化学 --dir ./courseware
+node tutor-nest-vue/scripts/courseware-cli.mjs status  --subject 高中化学 --dir ./courseware
+node tutor-nest-vue/scripts/courseware-cli.mjs validate --subject 高中化学 --dir ./courseware
+node tutor-nest-vue/scripts/courseware-cli.mjs push    --subject 高中化学 --dir ./courseware --dry-run
+node tutor-nest-vue/scripts/courseware-cli.mjs push    --subject 高中化学 --dir ./courseware
 ```
+
+- `validate` 只调用服务端预检，不发布；`push --dry-run` 也会先跑同样的预检，有错误会退出并列出 `errors[]`。
+- 没有拉仓库的老师：直接复制网页指南里的「给 AI 的交接卡」，AI 会用 HTTP 调同一个预检接口。
 
 - 新科目也可以直接 `pull`（得到空工作区 v0）再 `push`。
 - 工作区根目录放 `answers.json` 可以随文件一起提交答案，格式与导出包一致：

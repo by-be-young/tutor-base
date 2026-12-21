@@ -2757,6 +2757,42 @@ paths:
         '429':
           $ref: '#/components/responses/Problem'
 
+  /admin/courseware/workspace/validate:
+    post:
+      operationId: validateCoursewareWorkspace
+      summary: 只读预检（与 push 同一套规则，不发布）
+      description: >-
+        供 Agent 在正式 push 前检查格式与版本冲突：使用与 push 相同的路径、正文、答案、布局校验，
+        额外返回 `warnings[]`（缩进、缺号、混用旧占位符等建议修正项）。请求体与 push 相同但
+        `baseVersion` 可省略；无论是否通过都返回 200，`ok=false` 时按 `errors[]` 修正后再 push。
+        不会写入任何版本、正文或答案。支持 `Authorization: Bearer tbt_pat_...`。
+      security:
+        - sessionCookie: []
+        - bearerToken: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CoursewareWorkspaceValidateRequest'
+      responses:
+        '200':
+          description: 预检结果。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoursewareWorkspaceValidateResult'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '429':
+          $ref: '#/components/responses/Problem'
+
   /admin/api-tokens:
     get:
       operationId: listTeacherApiTokens
@@ -5386,6 +5422,72 @@ components:
         deletedCount:
           type: integer
           minimum: 0
+        changedPaths:
+          type: array
+          items:
+            type: string
+        deletedPaths:
+          type: array
+          items:
+            type: string
+    CoursewareWorkspaceValidateRequest:
+      type: object
+      additionalProperties: false
+      required: [subject]
+      properties:
+        subject:
+          type: string
+          maxLength: 60
+        baseVersion:
+          type: integer
+          description: 可选；传入时校验是否与当前版本一致。
+        files:
+          type: array
+          items:
+            $ref: '#/components/schemas/CoursewareWorkspaceFile'
+        deletedPaths:
+          type: array
+          items:
+            type: string
+    CoursewareWorkspaceValidationFile:
+      type: object
+      additionalProperties: false
+      required: [logicalPath, questionCount, answerCount, warnings]
+      properties:
+        logicalPath:
+          type: string
+        questionCount:
+          type: integer
+          minimum: 0
+        answerCount:
+          type: integer
+          minimum: 0
+        warnings:
+          type: array
+          items:
+            type: string
+    CoursewareWorkspaceValidateResult:
+      type: object
+      additionalProperties: false
+      required: [ok, currentVersion, errors, warnings, files, changedPaths, deletedPaths]
+      properties:
+        ok:
+          type: boolean
+        currentVersion:
+          type: integer
+          minimum: 0
+        errors:
+          type: array
+          items:
+            type: string
+        warnings:
+          type: array
+          items:
+            type: string
+        files:
+          type: array
+          items:
+            $ref: '#/components/schemas/CoursewareWorkspaceValidationFile'
         changedPaths:
           type: array
           items:

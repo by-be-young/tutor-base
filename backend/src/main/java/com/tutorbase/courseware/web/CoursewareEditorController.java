@@ -93,9 +93,31 @@ public class CoursewareEditorController {
     ResponseEntity<WorkspacePushResponse> workspacePush(
             @AuthenticationPrincipal AccountPrincipal principal,
             @Valid @RequestBody WorkspacePushRequest request) {
-        List<CoursewareWorkspaceService.WorkspaceFile> files = request.files() == null
+        CoursewareWorkspaceService.PushResult result = workspace.push(
+                teacherId(principal), request.subject(), request.baseVersion(),
+                workspaceFiles(request.files()), request.deletedPaths());
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(WorkspacePushResponse.from(result));
+    }
+
+    /** Agent 上传前预检：与 push 同一套规则，只返回 errors / warnings，不写库、不产生版本。 */
+    @PostMapping("/workspace/validate")
+    ResponseEntity<WorkspaceValidateResponse> workspaceValidate(
+            @AuthenticationPrincipal AccountPrincipal principal,
+            @Valid @RequestBody WorkspaceValidateRequest request) {
+        CoursewareWorkspaceService.ValidationReport report = workspace.validate(
+                teacherId(principal), request.subject(), request.baseVersion(),
+                workspaceFiles(request.files()), request.deletedPaths());
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(WorkspaceValidateResponse.from(report));
+    }
+
+    private static List<CoursewareWorkspaceService.WorkspaceFile> workspaceFiles(List<WorkspaceFileRequest> files) {
+        return files == null
                 ? List.of()
-                : request.files().stream()
+                : files.stream()
                         .map(file -> new CoursewareWorkspaceService.WorkspaceFile(
                                 file.logicalPath(), file.markdown(),
                                 file.answers() == null
@@ -107,11 +129,6 @@ public class CoursewareEditorController {
                                                                 answer.questionId(), answer.answer(), answer.autoGrade()))
                                                 .toList()))
                         .toList();
-        CoursewareWorkspaceService.PushResult result = workspace.push(
-                teacherId(principal), request.subject(), request.baseVersion(), files, request.deletedPaths());
-        return ResponseEntity.ok()
-                .cacheControl(CacheControl.noStore())
-                .body(WorkspacePushResponse.from(result));
     }
 
     @GetMapping("/templates")
@@ -468,6 +485,41 @@ public class CoursewareEditorController {
             @jakarta.validation.constraints.NotNull Integer baseVersion,
             List<@Valid WorkspaceFileRequest> files,
             List<String> deletedPaths) {
+    }
+
+    record WorkspaceValidateRequest(
+            @NotBlank @Size(max = 60) String subject,
+            Integer baseVersion,
+            List<@Valid WorkspaceFileRequest> files,
+            List<String> deletedPaths) {
+    }
+
+    record WorkspaceValidationFileResponse(
+            String logicalPath,
+            int questionCount,
+            int answerCount,
+            List<String> warnings) {
+
+        static WorkspaceValidationFileResponse from(CoursewareWorkspaceService.FileReport report) {
+            return new WorkspaceValidationFileResponse(report.logicalPath(), report.questionCount(),
+                    report.answerCount(), report.warnings());
+        }
+    }
+
+    record WorkspaceValidateResponse(
+            boolean ok,
+            int currentVersion,
+            List<String> errors,
+            List<String> warnings,
+            List<WorkspaceValidationFileResponse> files,
+            List<String> changedPaths,
+            List<String> deletedPaths) {
+
+        static WorkspaceValidateResponse from(CoursewareWorkspaceService.ValidationReport report) {
+            return new WorkspaceValidateResponse(report.ok(), report.currentVersion(), report.errors(),
+                    report.warnings(), report.files().stream().map(WorkspaceValidationFileResponse::from).toList(),
+                    report.changedPaths(), report.deletedPaths());
+        }
     }
 
     record WorkspacePushResponse(

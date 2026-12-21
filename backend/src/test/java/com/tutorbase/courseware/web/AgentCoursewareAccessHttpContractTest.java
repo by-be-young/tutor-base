@@ -387,6 +387,72 @@ class AgentCoursewareAccessHttpContractTest {
                 .andExpect(jsonPath("$.code").value("invalid_api_token"));
     }
 
+    @Test
+    void agentValidatesWorkspaceBeforePushWithoutWriting() throws Exception {
+        Cookie alpha = login(csrf(null), "alpha", "Alpha-password-2026");
+        String token = createToken(alpha, "validate-agent");
+
+        // 格式错误：与 push 同一套校验，返回 200 + ok=false + errors，不写库。
+        mockMvc.perform(post("/api/v1/admin/courseware/workspace/validate")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "subject", "高中化学",
+                                "baseVersion", 0,
+                                "files", List.of(Map.of(
+                                        "logicalPath", "高中化学/坏格式.md",
+                                        "markdown", "# 坏格式\n\n【题干1】题干和作答编号对不上。\n\n【@2】\n",
+                                        "answers", List.of(Map.of("questionId", "2", "answer", "B", "autoGrade", true))))))))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(jsonPath("$.ok").value(false))
+                .andExpect(jsonPath("$.currentVersion").value(0))
+                .andExpect(jsonPath("$.errors.length()").value(org.hamcrest.Matchers.greaterThan(0)))
+                .andExpect(jsonPath("$.errors[0]").value(org.hamcrest.Matchers.containsString("题干")));
+
+        // 通过校验但包含可改进项：返回 warnings，不阻塞。
+        mockMvc.perform(post("/api/v1/admin/courseware/workspace/validate")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "subject", "高中化学",
+                                "baseVersion", 0,
+                                "files", List.of(
+                                        Map.of("logicalPath", "高中化学/第一讲.md",
+                                                "markdown", "# 第一讲\n\n【题干1】1+1=?\n\n【@1】\n",
+                                                "answers", List.of(Map.of(
+                                                        "questionId", "1", "answer", "2", "autoGrade", true))),
+                                        Map.of("logicalPath", "高中化学/第二讲.md",
+                                                "markdown", "# 第二讲\n\n【题干1】这是第二道题的题干。\n\n    【@1】\n",
+                                                "answers", List.of(Map.of(
+                                                        "questionId", "1", "answer", "略", "autoGrade", false))))))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ok").value(true))
+                .andExpect(jsonPath("$.errors.length()").value(0))
+                .andExpect(jsonPath("$.warnings.length()").value(org.hamcrest.Matchers.greaterThan(0)))
+                .andExpect(jsonPath("$.warnings[0]").value(org.hamcrest.Matchers.containsString("缩进")))
+                .andExpect(jsonPath("$.files.length()").value(2))
+                .andExpect(jsonPath("$.files[0].questionCount").value(1))
+                .andExpect(jsonPath("$.changedPaths.length()").value(2));
+
+        // 版本不一致也要在预检阶段指出。
+        mockMvc.perform(post("/api/v1/admin/courseware/workspace/validate")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "subject", "高中化学",
+                                "baseVersion", 3,
+                                "files", List.of(Map.of(
+                                        "logicalPath", "高中化学/第一讲.md",
+                                        "markdown", "# 第一讲\n\n【题干1】1+1=?\n\n【@1】\n"))))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ok").value(false))
+                .andExpect(jsonPath("$.errors[0]").value(org.hamcrest.Matchers.containsString("不一致")));
+
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM public.course_release", Long.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM public.course_article", Long.class)).isZero();
+    }
+
     private void pushFirstArticle(String token, String logicalPath, String markdown, String answer)
             throws Exception {
         mockMvc.perform(post("/api/v1/admin/courseware/workspace/push")

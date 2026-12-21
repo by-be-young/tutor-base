@@ -16,16 +16,16 @@
       <div class="goff__card gm-panel">
         <header>
           <span class="goff__ic goff__ic--sky"><i class="fas fa-file-code" aria-hidden="true"></i></span>
-          <b>接口清单</b>
+          <b>在线交接包</b>
           <slot name="pin-doc" />
         </header>
         <div class="goff__doc">
           <i class="fas fa-file-lines" aria-hidden="true"></i>
           <div>
-            <code>docs/agent-courseware-api.md</code>
-            <small>接口地址 · 字段 · 错误码 · CLI 用法</small>
+            <code>agent/agent-guide.md</code>
+            <small>格式规范 · 上传接口 · 预检 · 错误码</small>
           </div>
-          <span class="gm-chip gm-chip--lime">Markdown</span>
+          <span class="gm-chip gm-chip--lime">复制即用</span>
         </div>
       </div>
     </div>
@@ -38,7 +38,7 @@
     <div class="goff__bot">
       <span class="goff__robot"><i class="fas fa-robot" aria-hidden="true"></i></span>
       <b>Agent</b>
-      <small>读文档 · 调接口</small>
+      <small>读规范 · 先预检 · 再上传</small>
     </div>
   </div>
 </template>

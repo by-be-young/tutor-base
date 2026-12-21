@@ -355,7 +355,7 @@
         <!-- 02 交接给 Agent -->
         <GuideStep v-bind="step('agent-handoff')" :done="isDone('agent-handoff')" @toggle="toggleStep('agent-handoff')">
           <GuideShot
-            url="docs/agent-courseware-api.md"
+            url="agent/agent-guide.md"
             badge="交接卡"
             tone="sky"
             :zoomed="zoomKey === 'agent-handoff'"
@@ -367,10 +367,11 @@
                 <GuidePin :n="1" label="令牌放这里" tone="blue" side="left" style="top: 1px; right: 0" />
               </template>
               <template #pin-doc>
-                <GuidePin :n="2" label="接口清单一起给" tone="blue" side="left" style="top: 1px; right: 0" />
+                <GuidePin :n="2" label="格式规范 + 接口一起给" tone="blue" side="left" style="top: 1px; right: 0" />
               </template>
             </GuideMockHandoff>
           </GuideShot>
+          <GuideAgentKit />
         </GuideStep>
 
         <!-- 03 Agent 自动上传 -->
@@ -579,6 +580,7 @@ import GuideMockToken from '@/components/admin/guide/GuideMockToken.vue'
 import GuideMockHandoff from '@/components/admin/guide/GuideMockHandoff.vue'
 import GuideMockPipeline from '@/components/admin/guide/GuideMockPipeline.vue'
 import GuideMockTerminal from '@/components/admin/guide/GuideMockTerminal.vue'
+import GuideAgentKit from '@/components/admin/guide/GuideAgentKit.vue'
 import '@/assets/guide.css'
 import {
   AGENT_STEP_IDS,
@@ -657,10 +659,10 @@ const STEPS = {
     n: '01', tone: 'agent', title: '在「我的」创建令牌', line: '起个名字、选 30 天；令牌只显示一次，马上复制。'
   },
   'agent-handoff': {
-    n: '02', tone: 'agent', title: '把令牌和接口清单交给 Agent', line: '把令牌填进环境变量，顺手把接口文档发给它。'
+    n: '02', tone: 'agent', title: '把令牌和交接卡交给 Agent', line: '不用拉仓库：粘贴令牌，一键复制交接卡给 AI，它会读在线规范。'
   },
   'agent-upload': {
-    n: '03', tone: 'agent', title: 'Agent 自动上传', line: '它自己检查令牌、推送课件和答案，看到版本号就成。'
+    n: '03', tone: 'agent', title: 'Agent 先预检，再自动上传', line: '它会自己检查格式、修正错误，推送课件和答案，看到版本号就成。'
   },
   'agent-verify': {
     n: '04', tone: 'agent', title: '网页验收 & 随时吊销', line: '回「课件」看版本号；不用了就在「我的」一键吊销。'

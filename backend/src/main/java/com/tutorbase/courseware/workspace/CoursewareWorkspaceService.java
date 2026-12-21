@@ -4,16 +4,21 @@ import java.nio.charset.StandardCharsets;
 import java.sql.Types;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 
 import com.tutorbase.courseware.CoursewareFailures;
+import com.tutorbase.courseware.CoursewareProperties;
 import com.tutorbase.courseware.CoursewareTitles;
 import com.tutorbase.courseware.layout.CoursewareLayoutService;
 import com.tutorbase.courseware.publish.CoursewareArticleInput;
 import com.tutorbase.courseware.publish.CoursewarePublisher;
+import com.tutorbase.courseware.publish.CoursewareQualityChecker;
 import com.tutorbase.courseware.publish.CoursewareValidator;
+import com.tutorbase.courseware.storage.CoursewareHashes;
 import com.tutorbase.courseware.storage.CoursewareStorage;
+import com.tutorbase.courseware.storage.LocalFileStorage;
 import com.tutorbase.identity.ApiTokenContext;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
@@ -33,13 +38,15 @@ public class CoursewareWorkspaceService {
     private final CoursewareStorage storage;
     private final CoursewarePublisher publisher;
     private final CoursewareLayoutService layouts;
+    private final CoursewareProperties properties;
 
     CoursewareWorkspaceService(JdbcClient jdbc, CoursewareStorage storage, CoursewarePublisher publisher,
-            CoursewareLayoutService layouts) {
+            CoursewareLayoutService layouts, CoursewareProperties properties) {
         this.jdbc = jdbc;
         this.storage = storage;
         this.publisher = publisher;
         this.layouts = layouts;
+        this.properties = properties;
     }
 
     /** 工作区清单：当前版本每篇的路径与 hash（不含正文）。 */
@@ -175,6 +182,111 @@ public class CoursewareWorkspaceService {
                 + ",\"deleted\":" + removed.size() + ",\"version\":" + published.version() + "}");
         return new PushResult(published.version(), articles.size(), changed.size(), removed.size(),
                 changed, removed);
+    }
+
+    /**
+     * 只读预检：与 {@link #push} 使用同一套路径、正文、答案与布局校验，但不写入任何数据。
+     * 供 Agent 在正式推送前调用；返回 {@code errors}（会阻塞发布）与 {@code warnings}（建议修正）。
+     */
+    @Transactional(readOnly = true)
+    public ValidationReport validate(long teacherId, String subject, Integer baseVersion,
+            List<WorkspaceFile> files, List<String> deletedPaths) {
+        List<String> errors = new ArrayList<>();
+        List<String> warnings = new ArrayList<>();
+        if (subject == null || subject.isBlank()) {
+            errors.add("subject 不能为空");
+        }
+        String normalizedSubject = subject == null ? "" : subject.strip();
+        SubjectHead head = normalizedSubject.isBlank() ? null : head(teacherId, normalizedSubject);
+        int currentVersion = head == null ? 0 : head.version();
+        if (baseVersion != null && baseVersion != currentVersion) {
+            errors.add("baseVersion=" + baseVersion + " 与当前版本 v" + currentVersion
+                    + " 不一致，请先 GET workspace/manifest 拉取最新清单");
+        }
+        List<WorkspaceFile> incoming = files == null ? List.of() : files;
+        List<String> incomingDeleted = deletedPaths == null ? List.of() : deletedPaths;
+        if (incoming.isEmpty() && incomingDeleted.isEmpty()) {
+            errors.add("没有需要校验的文件（files 和 deletedPaths 不能同时为空）");
+        }
+
+        List<Entry> current = head == null ? List.of() : entries(head.releaseId());
+        Map<String, Entry> currentByPath = new LinkedHashMap<>();
+        for (Entry entry : current) {
+            currentByPath.put(entry.logicalPath(), entry);
+        }
+
+        Map<String, WorkspaceFile> byPath = new LinkedHashMap<>();
+        List<FileReport> fileReports = new ArrayList<>();
+        for (WorkspaceFile file : incoming) {
+            if (file == null) {
+                errors.add("files 中存在空项");
+                continue;
+            }
+            String path = CoursewareValidator.normalizePath(file.logicalPath());
+            boolean pathValid = !path.isBlank() && path.endsWith(".md");
+            if (!pathValid) {
+                errors.add("路径必须是 .md：" + file.logicalPath());
+            }
+            boolean markdownValid = file.markdown() != null && !file.markdown().isBlank();
+            if (!markdownValid) {
+                errors.add("正文为空：" + path);
+            }
+            boolean answersValid = validAnswers(file.answers(), path, errors);
+            if (byPath.put(path, new WorkspaceFile(path, file.markdown(), file.answers())) != null) {
+                errors.add("同一路径出现多次：" + path);
+            }
+            if (!pathValid || !markdownValid) {
+                continue;
+            }
+            for (String error : layouts.validate(file.markdown())) {
+                errors.add(path + " → " + error);
+            }
+            List<String> fileWarnings = CoursewareQualityChecker.warnings(file.markdown());
+            for (String warning : fileWarnings) {
+                warnings.add(path + " → " + warning);
+            }
+            List<CoursewareArticleInput.CoursewareAnswerInput> resolvedAnswers = List.of();
+            if (answersValid) {
+                Entry existing = currentByPath.get(path);
+                resolvedAnswers = file.answers() != null
+                        ? file.answers()
+                        : answersFor(existing == null ? null : existing.articleId(), file.markdown());
+                CoursewareArticleInput article = new CoursewareArticleInput(null, null, titleOf(path),
+                        normalizedSubject, path, file.markdown(), resolvedAnswers);
+                for (String error : CoursewareValidator.validate(article, properties.maxArticleBytes())) {
+                    errors.add(path + " → " + error);
+                }
+            }
+            int questionCount = CoursewareValidator.answerIds(file.markdown()).size();
+            fileReports.add(new FileReport(path, questionCount, resolvedAnswers.size(), fileWarnings));
+        }
+
+        List<String> normalizedDeleted = new ArrayList<>();
+        for (String rawPath : incomingDeleted) {
+            String path = CoursewareValidator.normalizePath(rawPath);
+            if (!currentByPath.containsKey(path)) {
+                errors.add("要删除的路径不在当前版本里：" + path);
+            } else {
+                normalizedDeleted.add(path);
+            }
+        }
+
+        List<String> changedPaths = new ArrayList<>();
+        for (WorkspaceFile file : byPath.values()) {
+            if (file.markdown() == null) {
+                continue;
+            }
+            Entry existing = currentByPath.get(file.logicalPath());
+            String hash = LocalFileStorage.sha256(file.markdown().getBytes(StandardCharsets.UTF_8));
+            boolean changed = existing == null
+                    || !CoursewareHashes.same(existing.contentHash(), hash)
+                    || file.answers() != null;
+            if (changed) {
+                changedPaths.add(file.logicalPath());
+            }
+        }
+        return new ValidationReport(errors.isEmpty(), currentVersion, List.copyOf(errors),
+                List.copyOf(new LinkedHashSet<>(warnings)), fileReports, changedPaths, normalizedDeleted);
     }
 
     private static boolean validAnswers(List<CoursewareArticleInput.CoursewareAnswerInput> answers, String path,
@@ -418,6 +530,25 @@ public class CoursewareWorkspaceService {
             int deletedCount,
             List<String> changedPaths,
             List<String> deletedPaths) {
+    }
+
+    /** 预检结果。 */
+    public record ValidationReport(
+            boolean ok,
+            int currentVersion,
+            List<String> errors,
+            List<String> warnings,
+            List<FileReport> files,
+            List<String> changedPaths,
+            List<String> deletedPaths) {
+    }
+
+    /** 预检里的单篇摘要。 */
+    public record FileReport(
+            String logicalPath,
+            int questionCount,
+            int answerCount,
+            List<String> warnings) {
     }
 
     /** 移动结果。 */
