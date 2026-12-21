@@ -96,7 +96,7 @@ public class CoursewarePublisher {
 
         List<Map<String, Object>> manifestArticles = new ArrayList<>();
         List<PreparedArticle> prepared = new ArrayList<>();
-        long nextArticleId = nextArticleId(teacherAccountId);
+        long nextArticleId = nextArticleId();
 
         for (CoursewareArticleInput article : articles) {
             long articleId = article.articleId() != null ? article.articleId() : nextArticleId++;
@@ -187,6 +187,15 @@ public class CoursewarePublisher {
                     .update();
         }
 
+        // 本次发布携带答案键的篇目：整篇替换存量答案（workspace/push 的 files[].answers 由此落库）。
+        // 结转篇目（markdown 为 null、answers 为 null）跳过，保留库里原答案。
+        for (int index = 0; index < prepared.size(); index++) {
+            List<CoursewareArticleInput.CoursewareAnswerInput> answers = articles.get(index).answers();
+            if (answers != null) {
+                syncAnswerKeys(teacherAccountId, prepared.get(index).articleId(), answers);
+            }
+        }
+
         // 旧认领页、答案面板等仍按 courseware_catalog 取名称：发布/移动后同步标题，
         // 避免「课件页已改名，别处还是旧名字」。
         for (PreparedArticle article : prepared) {
@@ -244,19 +253,42 @@ public class CoursewarePublisher {
         return new Published(teacherAccountId, subject, nextVersion, manifestHash, prepared.size(), Instant.now());
     }
 
-    private long nextArticleId(long teacherAccountId) {
+    private long nextArticleId() {
         Long max = jdbc.sql("""
-                SELECT max(article_id) FROM (
-                    SELECT article_id FROM public.course_article WHERE teacher_account_id = :teacherId
+                SELECT max(id) FROM (
+                    SELECT article_id AS id FROM public.course_article
                     UNION ALL
-                    SELECT article_id FROM public.courseware_catalog WHERE teacher_account_id = :teacherId
+                    SELECT article_id FROM public.course_draft
+                    UNION ALL
+                    SELECT local_article_id FROM public.course_copy
+                    UNION ALL
+                    SELECT article_id FROM public.courseware_catalog
                 ) AS existing
                 """)
-                .param("teacherId", teacherAccountId)
                 .query(Long.class)
                 .optional()
                 .orElse(null);
         return max == null ? FIRST_ARTICLE_ID : Math.max(max + 1, FIRST_ARTICLE_ID);
+    }
+
+    private void syncAnswerKeys(long teacherAccountId, long articleId,
+            List<CoursewareArticleInput.CoursewareAnswerInput> answers) {
+        jdbc.sql("DELETE FROM public.article_answer_keys WHERE blog_id = :articleId")
+                .param("articleId", articleId)
+                .update();
+        for (CoursewareArticleInput.CoursewareAnswerInput answer : answers) {
+            jdbc.sql("""
+                    INSERT INTO public.article_answer_keys
+                        (blog_id, question_id, answer_text, auto_grade, teacher_account_id)
+                    VALUES (:articleId, :questionId, :answerText, :autoGrade, :teacherId)
+                    """)
+                    .param("articleId", articleId)
+                    .param("questionId", answer.questionId())
+                    .param("answerText", answer.answer())
+                    .param("autoGrade", answer.autoGrade())
+                    .param("teacherId", teacherAccountId)
+                    .update();
+        }
     }
 
     private String teacherName(long teacherAccountId) {

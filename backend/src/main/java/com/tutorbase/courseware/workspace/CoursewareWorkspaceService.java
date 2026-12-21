@@ -150,12 +150,15 @@ public class CoursewareWorkspaceService {
             articles.add(new CoursewareArticleInput(entry.articleId(), entry.legacyArticleId(), entry.title(),
                     entry.series(), entry.logicalPath(), markdown, answers));
         }
+        // 同一次 push 可能包含多篇新课件：先取一次当前最大编号，再在内存里递增，
+        // 否则每篇都查到同一个 max + 1，会在同一版本里撞 (release_id, article_id) 唯一约束。
+        long nextArticleId = nextArticleId();
         for (WorkspaceFile change : byPath.values()) {
             if (current.stream().anyMatch(entry -> entry.logicalPath().equals(change.logicalPath()))) {
                 continue;
             }
             changed.add(change.logicalPath());
-            long articleId = nextArticleId(teacherId);
+            long articleId = nextArticleId++;
             List<CoursewareArticleInput.CoursewareAnswerInput> answers = change.answers() != null
                     ? change.answers()
                     : answersFor(null, change.markdown());
@@ -331,17 +334,22 @@ public class CoursewareWorkspaceService {
         return answers;
     }
 
-    private long nextArticleId(long teacherId) {
+    /**
+     * 新课件的全局编号：article_answer_keys 等存量表仍以 blog_id 全局唯一为键，
+     * 因此不能让不同老师各自从 1000 开始；取所有老师与存量目录的最大值 + 1。
+     */
+    private long nextArticleId() {
         Long max = jdbc.sql("""
                 SELECT max(id) FROM (
-                    SELECT article_id AS id FROM public.course_article WHERE teacher_account_id = :teacherId
+                    SELECT article_id AS id FROM public.course_article
                     UNION ALL
-                    SELECT article_id FROM public.course_draft WHERE teacher_account_id = :teacherId
+                    SELECT article_id FROM public.course_draft
                     UNION ALL
-                    SELECT local_article_id FROM public.course_copy WHERE owner_account_id = :teacherId
+                    SELECT local_article_id FROM public.course_copy
+                    UNION ALL
+                    SELECT article_id FROM public.courseware_catalog
                 ) AS existing
                 """)
-                .param("teacherId", teacherId)
                 .query(Long.class)
                 .optional()
                 .orElse(null);

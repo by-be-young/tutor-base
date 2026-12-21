@@ -164,16 +164,18 @@ class LearningService implements StudyProgressQuery {
         for (AnswerKeyInput input : inputs) {
             jdbc.sql("""
                     INSERT INTO public.article_answer_keys
-                        (blog_id, question_id, answer_text, auto_grade)
-                    VALUES (:articleId, :questionId, :answerText, :autoGrade)
+                        (blog_id, question_id, answer_text, auto_grade, teacher_account_id)
+                    VALUES (:articleId, :questionId, :answerText, :autoGrade, :teacherId)
                     ON CONFLICT (blog_id, question_id) DO UPDATE
                         SET answer_text = EXCLUDED.answer_text,
-                            auto_grade = EXCLUDED.auto_grade
+                            auto_grade = EXCLUDED.auto_grade,
+                            teacher_account_id = EXCLUDED.teacher_account_id
                     """)
                     .param("articleId", articleId)
                     .param("questionId", input.questionId())
                     .param("answerText", input.answerText())
                     .param("autoGrade", input.autoGrade())
+                    .param("teacherId", administratorAccountId)
                     .update();
         }
         return findAnswerKeys(articleId);

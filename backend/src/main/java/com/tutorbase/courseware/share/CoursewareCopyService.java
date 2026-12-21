@@ -93,7 +93,7 @@ public class CoursewareCopyService {
         }
 
         long sourceVersion = sourceVersion(sourceTeacherId, subject);
-        long nextLocalId = nextLocalArticleId(teacherId);
+        long nextLocalId = nextLocalArticleId();
         List<AcquireResult> results = new ArrayList<>();
         for (CoursewareShareService.PublishedArticle article : targets) {
             Long existing = existingCopy(teacherId, sourceTeacherId, article.articleId());
@@ -324,17 +324,18 @@ public class CoursewareCopyService {
                 .orElse(null);
     }
 
-    private long nextLocalArticleId(long teacherId) {
+    private long nextLocalArticleId() {
         Long max = jdbc.sql("""
-                SELECT max(article_id) FROM (
-                    SELECT article_id FROM public.course_article WHERE teacher_account_id = :teacherId
+                SELECT max(id) FROM (
+                    SELECT article_id AS id FROM public.course_article
                     UNION ALL
-                    SELECT article_id FROM public.course_draft WHERE teacher_account_id = :teacherId
+                    SELECT article_id FROM public.course_draft
                     UNION ALL
-                    SELECT local_article_id FROM public.course_copy WHERE owner_account_id = :teacherId
+                    SELECT local_article_id FROM public.course_copy
+                    UNION ALL
+                    SELECT article_id FROM public.courseware_catalog
                 ) AS existing
                 """)
-                .param("teacherId", teacherId)
                 .query(Long.class)
                 .optional()
                 .orElse(null);

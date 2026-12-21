@@ -280,8 +280,8 @@ class AgentCoursewareAccessHttpContractTest {
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "items", List.of(Map.of(
                                         "questionId", "1", "answerText", "hacked", "autoGrade", true))))))
-                .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.code").value("courseware_not_found"));
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("courseware_not_claimed"));
 
         // 同一逻辑路径在 beta 名下是独立一篇。
         pushFirstArticle(betaToken, "高中化学/第一讲.md", "【题干1】题\n\n【@1】\n", "B");

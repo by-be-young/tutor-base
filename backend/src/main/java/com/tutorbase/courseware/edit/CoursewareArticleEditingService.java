@@ -122,7 +122,7 @@ public class CoursewareArticleEditingService {
         if (articleTitle == null) {
             articleTitle = titleOf(path);
         }
-        long articleId = nextArticleId(teacherId);
+        long articleId = nextArticleId();
         List<CoursewareArticleInput> articles = new ArrayList<>();
         for (Entry entry : current) {
             articles.add(CoursewareArticleInput.carried(entry.articleId(), entry.legacyArticleId(),
@@ -232,17 +232,18 @@ public class CoursewareArticleEditingService {
         return answers;
     }
 
-    private long nextArticleId(long teacherId) {
+    private long nextArticleId() {
         Long max = jdbc.sql("""
                 SELECT max(id) FROM (
-                    SELECT article_id AS id FROM public.course_article WHERE teacher_account_id = :teacherId
+                    SELECT article_id AS id FROM public.course_article
                     UNION ALL
-                    SELECT article_id FROM public.course_draft WHERE teacher_account_id = :teacherId
+                    SELECT article_id FROM public.course_draft
                     UNION ALL
-                    SELECT local_article_id FROM public.course_copy WHERE owner_account_id = :teacherId
+                    SELECT local_article_id FROM public.course_copy
+                    UNION ALL
+                    SELECT article_id FROM public.courseware_catalog
                 ) AS existing
                 """)
-                .param("teacherId", teacherId)
                 .query(Long.class)
                 .optional()
                 .orElse(null);

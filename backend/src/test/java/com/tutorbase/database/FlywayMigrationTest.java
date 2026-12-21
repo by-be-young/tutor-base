@@ -63,7 +63,8 @@ class FlywayMigrationTest {
             "course_notification",
             "course_layout",
             "course_folder",
-            "course_template");
+            "course_template",
+            "account_api_token");
 
     @Container
     private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");
@@ -85,7 +86,7 @@ class FlywayMigrationTest {
                     .count();
         }
         assertThat(result.migrationsExecuted).isEqualTo((int) expectedMigrations);
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("26");
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("27");
         assertThat(flyway.migrate().migrationsExecuted).isZero();
 
         try (Connection connection = POSTGRES.createConnection("")) {
@@ -236,6 +237,8 @@ class FlywayMigrationTest {
             assertThat(hasColumn(connection, "courseware_catalog", "teacher_account_id")).isTrue();
             assertThat(hasColumn(connection, "courseware_catalog", "legacy_article_id")).isTrue();
             assertThat(hasColumn(connection, "article_answer_keys", "teacher_account_id")).isTrue();
+            assertThat(hasColumn(connection, "account_api_token", "token_hash")).isTrue();
+            assertThat(hasConstraint(connection, "account_api_token_name_check")).isTrue();
             assertThat(hasColumn(connection, "article_question_submissions", "stem_snapshot")).isTrue();
             assertThat(hasColumn(connection, "wrong_questions", "teacher_account_id")).isTrue();
             assertThat(hasConstraint(connection, "course_copy_local_unique")).isTrue();

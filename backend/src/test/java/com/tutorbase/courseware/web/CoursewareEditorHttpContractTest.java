@@ -1218,9 +1218,13 @@ class CoursewareEditorHttpContractTest {
                                                 Map.of("questionId", "3", "answer", "", "autoGrade", false))))))))
                 .andExpect(status().isCreated());
         jdbc.update("UPDATE public.course_article SET question_count = 0 WHERE article_id = 3");
+        // 发布接口会按 files[].answers 落库，这里在同一批题号上覆盖成旧答案，模拟历史脏数据。
         jdbc.update("""
                 INSERT INTO public.article_answer_keys (blog_id, question_id, answer_text, auto_grade)
                 VALUES (3, '1', 'A', true), (3, '2', 'old', false), (3, '3', '　', true)
+                ON CONFLICT (blog_id, question_id) DO UPDATE
+                    SET answer_text = EXCLUDED.answer_text,
+                        auto_grade = EXCLUDED.auto_grade
                 """);
         mockMvc.perform(get("/api/v1/admin/articles/answer-key-counts").cookie(cookie))
                 .andExpect(status().isOk())

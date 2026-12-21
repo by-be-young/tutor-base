@@ -173,6 +173,7 @@ Content-Type: application/json
 - `items` 不能为空，最多 1000 条；`answerText` ≤ 50000 字符。
 - 是**整篇替换**：没列出的题目答案会被删掉。返回替换后的答案数组。
 - `GET /api/v1/admin/articles/{articleId}/answer-keys` 读取。
+- 课件不属于当前老师时返回 `403 courseware_not_claimed`（与网页端答案键接口一致）。
 
 ### 3.3 整科全量发布（高级）
 
@@ -255,6 +256,7 @@ file=<二进制>; fileName=cell-diagram.png
 | 400 | `courseware_validation_failed` | 内容校验失败，看 `errors[]` |
 | 401 | `invalid_api_token` | 令牌无效、过期、已吊销或账号不可用 |
 | 403 | `api_token_scope_forbidden` | 接口不在令牌允许范围内（只用本清单里的接口） |
+| 403 | `courseware_not_claimed` | 课件不属于当前老师（答案键接口） |
 | 404 | `courseware_not_found` | 科目 / 课件 / 路径不存在（或不属于当前老师） |
 | 409 | `courseware_release_conflict` | `baseVersion` 过期，请重新拉清单再试 |
 | 409 | `courseware_media_exists` | 图片文件名已存在，换建议名 |
