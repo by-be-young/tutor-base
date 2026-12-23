@@ -41,6 +41,8 @@ export function useDrawing() {
     const penMode = ref(PEN_MODE_EPHEMERAL)
     const strokeCount = ref(0)
     const ephemeralHasInk = ref(false)
+    // 是否已识别到触控笔操作：批注工具条首次用笔后才显示
+    const hasPenInput = ref(false)
     const canUndo = computed(() => strokeCount.value > 0)
     const canClear = computed(() => strokeCount.value > 0 || ephemeralHasInk.value)
 
@@ -261,6 +263,13 @@ export function useDrawing() {
         return true
     }
 
+    /**
+     * 识别触控笔操作：落笔或悬停（pointerType === 'pen'）即视为用过笔
+     */
+    function detectPenInput(e) {
+        if (allowDrawing(e)) hasPenInput.value = true
+    }
+
     function startDraw(e) {
         if (!isActive.value || !allowDrawing(e)) return
         if (e.button !== undefined && e.button !== 0) return
@@ -332,8 +341,14 @@ export function useDrawing() {
     function bindEvents() {
         if (!persistentCanvas) return
 
-        pointerDownHandler = (e) => startDraw(e)
-        pointerMoveHandler = (e) => draw(e)
+        pointerDownHandler = (e) => {
+            detectPenInput(e)
+            startDraw(e)
+        }
+        pointerMoveHandler = (e) => {
+            detectPenInput(e)
+            draw(e)
+        }
         pointerUpHandler = () => stopDraw()
         pointerLeaveHandler = () => stopDraw()
         pointerCancelHandler = () => stopDraw()
@@ -445,6 +460,7 @@ export function useDrawing() {
         isDrawing.value = false
         drawingMode = null
         isActive.value = false
+        hasPenInput.value = false
     }
 
     /**
@@ -500,6 +516,7 @@ export function useDrawing() {
         isActive,
         isDrawing,
         penMode,
+        hasPenInput,
         canUndo,
         canClear,
         activate,

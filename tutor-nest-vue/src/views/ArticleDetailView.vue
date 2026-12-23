@@ -121,7 +121,7 @@
             </main>
         </div>
 
-        <!-- 老师批注：临时笔 / 常驻笔 -->
+        <!-- 老师批注：临时笔 / 常驻笔（首次识别到触控笔操作后才显示） -->
         <AnnotationDock v-if="showAnnotationDock" :mode="annotationPenMode" :can-undo="annotationCanUndo"
             :can-clear="annotationCanClear" @select-mode="setAnnotationPenMode" @undo="undoAnnotation"
             @clear="clearAnnotation" />
@@ -306,13 +306,16 @@ const { processMarkdown, observe, disconnect } = useImageEmbed()
 const {
     isActive: annotationActive,
     penMode: annotationPenMode,
+    hasPenInput: annotationHasPenInput,
     canUndo: annotationCanUndo,
     canClear: annotationCanClear,
     setPenMode: setAnnotationPenMode,
     undo: undoAnnotation,
     clear: clearAnnotation
 } = useCoursewareAnnotation()
-const showAnnotationDock = computed(() => authStore.isAdministrator && annotationActive.value)
+const showAnnotationDock = computed(
+    () => authStore.isAdministrator && annotationActive.value && annotationHasPenInput.value
+)
 
 // ========== 状态管理 ==========
 const detailBodyRef = ref(null)
