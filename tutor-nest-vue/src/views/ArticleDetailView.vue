@@ -121,6 +121,11 @@
             </main>
         </div>
 
+        <!-- 老师批注：临时笔 / 常驻笔 -->
+        <AnnotationDock v-if="showAnnotationDock" :mode="annotationPenMode" :can-undo="annotationCanUndo"
+            :can-clear="annotationCanClear" @select-mode="setAnnotationPenMode" @undo="undoAnnotation"
+            @clear="clearAnnotation" />
+
         <!-- 悬浮提交按钮 -->
         <div v-if="showFab" class="fab-container" :class="{ 'fab-container--single': questionCount === 1 }">
             <button class="fab-btn" :class="fabStatusClass" :disabled="isSubmitting"
@@ -281,6 +286,7 @@ import { useWrongQuestionsStore } from '@/stores/wrongQuestionsStore'
 import { useKatex } from '@/composables/useKatex'
 import { useImageEmbed } from '@/composables/useImageEmbed'
 import { useCoursewareAnnotation } from '@/composables/useDrawing'
+import AnnotationDock from '@/components/articles/AnnotationDock.vue'
 import { learningGateway } from '@/gateways/learningGateway'
 import { backendClient } from '@/gateways/backendClient'
 import { showToast } from '@/utils/toast'
@@ -297,7 +303,16 @@ const blogStore = useArticleStore()
 const wrongQuestionsStore = useWrongQuestionsStore()
 const { renderMath } = useKatex()
 const { processMarkdown, observe, disconnect } = useImageEmbed()
-useCoursewareAnnotation()
+const {
+    isActive: annotationActive,
+    penMode: annotationPenMode,
+    canUndo: annotationCanUndo,
+    canClear: annotationCanClear,
+    setPenMode: setAnnotationPenMode,
+    undo: undoAnnotation,
+    clear: clearAnnotation
+} = useCoursewareAnnotation()
+const showAnnotationDock = computed(() => authStore.isAdministrator && annotationActive.value)
 
 // ========== 状态管理 ==========
 const detailBodyRef = ref(null)
@@ -3556,6 +3571,11 @@ onUnmounted(() => {
         box-shadow: 3px 3px 0 var(--ink);
     }
 
+    /* 老师批注条：答案设置等页面底部有提交栏时让开一条高度 */
+    .reader:has(.fab-container:not(.fab-container--single)) .annotation-dock {
+        bottom: calc(150px + env(safe-area-inset-bottom));
+    }
+
     .answer-sheet-sidebar {
         width: 100%;
         max-width: 100%;
@@ -3634,6 +3654,10 @@ onUnmounted(() => {
     .reader-tools, .fab-container { position: static; }
     .fab-container { margin-top: 18px; }
     .reader { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+
+    .reader:has(.fab-container:not(.fab-container--single)) .annotation-dock {
+        bottom: calc(12px + env(safe-area-inset-bottom));
+    }
 }
 
 /* ---------- 客户端 PDF 导出：屏幕外版面 + 结果弹窗 ---------- */

@@ -1,131 +1,245 @@
 // src/composables/useDrawing.js
-import { ref, onUnmounted, watch } from 'vue'
+import { computed, ref, onUnmounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
 
+export const PEN_MODE_EPHEMERAL = 'ephemeral'
+export const PEN_MODE_PERSISTENT = 'persistent'
+const PEN_MODES = new Set([PEN_MODE_EPHEMERAL, PEN_MODE_PERSISTENT])
+
+const INK_COLOR = '#1D4ED8'
+const INK_WIDTH = 3
+const CLEAR_DELAY = 3000
+const FADE_DURATION = 800
+const MAX_DPR = 2
+// 触控笔点在这些交互控件上时不落墨，避免点工具按钮时留下墨点
+const INTERACTIVE_SELECTOR =
+    'button, a, input, textarea, select, [contenteditable="true"], [data-annotation-ui]'
+
+function isInteractiveTarget(target) {
+    if (typeof Element === 'undefined' || !(target instanceof Element)) return false
+    return Boolean(target.closest(INTERACTIVE_SELECTOR))
+}
+
+function prepareStrokeStyle(ctx) {
+    ctx.strokeStyle = INK_COLOR
+    ctx.fillStyle = INK_COLOR
+    ctx.lineWidth = INK_WIDTH
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
+}
+
+/**
+ * 触控笔批注画布。
+ *
+ * 两层画布叠加在页面上方，均只响应 pointerType === 'pen'：
+ * - 临时层（ephemeral）：现有行为，停笔约 3 秒后整体淡出；
+ * - 常驻层（persistent）：笔迹保留到撤销、一键清空或关闭页面，不提供橡皮擦与保存。
+ */
 export function useDrawing() {
     const isActive = ref(false)
     const isDrawing = ref(false)
+    const penMode = ref(PEN_MODE_EPHEMERAL)
+    const strokeCount = ref(0)
+    const ephemeralHasInk = ref(false)
+    const canUndo = computed(() => strokeCount.value > 0)
+    const canClear = computed(() => strokeCount.value > 0 || ephemeralHasInk.value)
 
-    let canvas = null
-    let ctx = null
+    let persistentCanvas = null
+    let persistentCtx = null
+    let ephemeralCanvas = null
+    let ephemeralCtx = null
+
     let lastX = 0
     let lastY = 0
     let clearTimer = null
     let fadeId = null
     let fadeStartTime = 0
 
-    const CLEAR_DELAY = 3000
-    const FADE_DURATION = 800
+    let strokes = []
+    let currentStroke = null
+    let drawingMode = null
 
     // 事件处理函数的引用（用于清理）
     let pointerDownHandler = null
     let pointerMoveHandler = null
     let pointerUpHandler = null
     let pointerLeaveHandler = null
+    let pointerCancelHandler = null
     let touchMoveHandler = null
     let wheelHandler = null
     let gestureStartHandler = null
     let resizeHandler = null
+    let blurHandler = null
+
+    function createLayerCanvas(layerName) {
+        const layer = document.createElement('canvas')
+        layer.dataset.annotationLayer = layerName
+        layer.style.position = 'fixed'
+        layer.style.top = '0'
+        layer.style.left = '0'
+        layer.style.width = '100%'
+        layer.style.height = '100%'
+        layer.style.pointerEvents = 'none'
+        // 盖在正文与阅读工具条之上，但低于悬浮按钮、抽屉、弹窗和批注工具条
+        layer.style.zIndex = '990'
+        layer.style.opacity = '1'
+        layer.style.touchAction = 'none'
+        return layer
+    }
 
     /**
-     * 初始化画布
+     * 初始化两块画布：常驻层在下，临时层在上
      */
     function initCanvas() {
-        if (canvas) return // 已经初始化
+        if (persistentCanvas) return
 
-        // 检查浏览器支持
         if (!window.PointerEvent) {
             console.warn('当前浏览器不支持 Pointer Events，绘制功能不可用')
             return
         }
 
-        // 创建画布
-        canvas = document.createElement('canvas')
-        canvas.style.position = 'fixed'
-        canvas.style.top = '0'
-        canvas.style.left = '0'
-        canvas.style.width = '100%'
-        canvas.style.height = '100%'
-        canvas.style.pointerEvents = 'none'
-        canvas.style.zIndex = '9999'
-        canvas.style.opacity = '1'
-        canvas.style.touchAction = 'none' // 阻止默认触摸行为
+        persistentCanvas = createLayerCanvas('persistent')
+        ephemeralCanvas = createLayerCanvas('ephemeral')
+        document.body.appendChild(persistentCanvas)
+        document.body.appendChild(ephemeralCanvas)
+        persistentCtx = persistentCanvas.getContext('2d')
+        ephemeralCtx = ephemeralCanvas.getContext('2d')
 
-        document.body.appendChild(canvas)
-        ctx = canvas.getContext('2d')
-
-        // 调整画布尺寸
         resizeCanvas()
         resizeHandler = () => resizeCanvas()
         window.addEventListener('resize', resizeHandler)
     }
 
     /**
-     * 调整画布尺寸
+     * 按视口与设备像素比调整两块画布尺寸；常驻笔迹重绘保留，临时笔迹清掉
      */
     function resizeCanvas() {
-        if (!canvas) return
-        canvas.width = window.innerWidth
-        canvas.height = window.innerHeight
+        if (!persistentCanvas || !ephemeralCanvas) return
+        const dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR)
+        const width = Math.max(1, Math.round(window.innerWidth * dpr))
+        const height = Math.max(1, Math.round(window.innerHeight * dpr))
+
+        for (const [layer, layerCtx] of [
+            [persistentCanvas, persistentCtx],
+            [ephemeralCanvas, ephemeralCtx]
+        ]) {
+            layer.width = width
+            layer.height = height
+            layer.style.width = '100%'
+            layer.style.height = '100%'
+            if (layerCtx) layerCtx.setTransform(dpr, 0, 0, dpr, 0, 0)
+        }
+
+        clearEphemeralLayer()
+        redrawPersistent()
     }
 
-    /**
-     * 清除所有线条
-     */
-    function clearCanvas() {
-        if (!ctx || !canvas) return
-        ctx.clearRect(0, 0, canvas.width, canvas.height)
-        canvas.style.opacity = '1'
+    function clearLayerCanvas(layer, layerCtx) {
+        if (!layer || !layerCtx) return
+        layerCtx.save()
+        layerCtx.setTransform(1, 0, 0, 1, 0, 0)
+        layerCtx.clearRect(0, 0, layer.width, layer.height)
+        layerCtx.restore()
     }
 
-    /**
-     * 停止淡出动画
-     */
+    function drawDot(layerCtx, x, y) {
+        if (!layerCtx) return
+        prepareStrokeStyle(layerCtx)
+        layerCtx.beginPath()
+        layerCtx.arc(x, y, INK_WIDTH / 2, 0, Math.PI * 2)
+        layerCtx.fill()
+    }
+
+    function drawSegment(layerCtx, x0, y0, x1, y1) {
+        if (!layerCtx || (x0 === x1 && y0 === y1)) return
+        prepareStrokeStyle(layerCtx)
+        layerCtx.beginPath()
+        layerCtx.moveTo(x0, y0)
+        layerCtx.lineTo(x1, y1)
+        layerCtx.stroke()
+    }
+
+    function drawStroke(layerCtx, stroke) {
+        if (!layerCtx || !stroke.length) return
+        if (stroke.length === 1) {
+            drawDot(layerCtx, stroke[0].x, stroke[0].y)
+            return
+        }
+        prepareStrokeStyle(layerCtx)
+        layerCtx.beginPath()
+        layerCtx.moveTo(stroke[0].x, stroke[0].y)
+        for (let i = 1; i < stroke.length; i++) {
+            layerCtx.lineTo(stroke[i].x, stroke[i].y)
+        }
+        layerCtx.stroke()
+    }
+
+    function redrawPersistent() {
+        if (!persistentCanvas || !persistentCtx) return
+        clearLayerCanvas(persistentCanvas, persistentCtx)
+        const visibleStrokes =
+            currentStroke && drawingMode === PEN_MODE_PERSISTENT ? [...strokes, currentStroke] : strokes
+        for (const stroke of visibleStrokes) {
+            drawStroke(persistentCtx, stroke)
+        }
+    }
+
     function stopFade() {
         if (fadeId) {
             cancelAnimationFrame(fadeId)
             fadeId = null
         }
-        if (canvas) {
-            canvas.style.opacity = '1'
+        if (ephemeralCanvas && ephemeralCanvas.style.opacity !== '1') {
+            ephemeralCanvas.style.opacity = '1'
         }
     }
 
+    function clearEphemeralLayer() {
+        stopFade()
+        clearTimeout(clearTimer)
+        clearTimer = null
+        clearLayerCanvas(ephemeralCanvas, ephemeralCtx)
+        ephemeralHasInk.value = false
+    }
+
+    function clearPersistentLayer() {
+        strokes = []
+        currentStroke = null
+        strokeCount.value = 0
+        clearLayerCanvas(persistentCanvas, persistentCtx)
+    }
+
     /**
-     * 启动淡出动画
+     * 临时笔淡出：只作用于临时层，不影响常驻笔迹
      */
     function triggerFade() {
-        if (fadeId || !canvas) return
-
+        if (fadeId || !ephemeralCanvas) return
         fadeStartTime = performance.now()
 
         function fadeStep(timestamp) {
-            if (!canvas) {
+            if (!ephemeralCanvas) {
                 fadeId = null
                 return
             }
 
             const elapsed = timestamp - fadeStartTime
             const progress = Math.min(elapsed / FADE_DURATION, 1)
-            canvas.style.opacity = String(1 - progress)
+            ephemeralCanvas.style.opacity = String(1 - progress)
 
             if (progress < 1) {
                 fadeId = requestAnimationFrame(fadeStep)
             } else {
-                clearCanvas()
-                if (canvas) {
-                    canvas.style.opacity = '1'
-                }
+                clearLayerCanvas(ephemeralCanvas, ephemeralCtx)
+                ephemeralCanvas.style.opacity = '1'
+                ephemeralHasInk.value = false
                 fadeId = null
+                clearTimer = null
             }
         }
 
         fadeId = requestAnimationFrame(fadeStep)
     }
 
-    /**
-     * 重置清除计时器
-     */
     function resetClearTimer() {
         stopFade()
         clearTimeout(clearTimer)
@@ -133,15 +247,12 @@ export function useDrawing() {
     }
 
     /**
-     * 检查是否允许绘制：仅允许触控笔
+     * 仅允许触控笔绘制
      */
     function allowDrawing(e) {
         return e.pointerType === 'pen'
     }
 
-    /**
-     * 阻止触控笔相关的默认滚动行为
-     */
     function preventPenScroll(e) {
         if (e.pointerType === 'pen') {
             e.preventDefault()
@@ -150,84 +261,91 @@ export function useDrawing() {
         return true
     }
 
-    /**
-     * 开始绘制
-     */
     function startDraw(e) {
         if (!isActive.value || !allowDrawing(e)) return
+        if (e.button !== undefined && e.button !== 0) return
+        if (isInteractiveTarget(e.target)) return
 
+        if (isDrawing.value) stopDraw()
         preventPenScroll(e)
-        stopFade()
-        clearTimeout(clearTimer)
-
-        if (canvas) {
-            canvas.style.opacity = '1'
-        }
 
         isDrawing.value = true
+        drawingMode = penMode.value
         lastX = e.clientX
         lastY = e.clientY
+
+        if (drawingMode === PEN_MODE_PERSISTENT) {
+            currentStroke = [{ x: lastX, y: lastY }]
+            drawDot(persistentCtx, lastX, lastY)
+            return
+        }
+
+        clearTimeout(clearTimer)
+        stopFade()
+        if (ephemeralCanvas) ephemeralCanvas.style.opacity = '1'
+        ephemeralHasInk.value = true
+        drawDot(ephemeralCtx, lastX, lastY)
         resetClearTimer()
     }
 
-    /**
-     * 绘制中
-     */
     function draw(e) {
         if (!isDrawing.value || !isActive.value) return
-
         if (!allowDrawing(e)) {
             stopDraw()
             return
         }
 
         preventPenScroll(e)
-
         const x = e.clientX
         const y = e.clientY
 
-        if (!ctx) return
-
-        ctx.beginPath()
-        ctx.moveTo(lastX, lastY)
-        ctx.lineTo(x, y)
-        // 视觉：钴蓝墨水笔迹，在奶油纸面上像钢笔批注（不影响坐标与事件）
-        ctx.strokeStyle = '#1D4ED8'
-        ctx.lineWidth = 3
-        ctx.lineCap = 'round'
-        ctx.lineJoin = 'round'
-        ctx.stroke()
+        if (drawingMode === PEN_MODE_PERSISTENT) {
+            if (!persistentCtx || !currentStroke) return
+            drawSegment(persistentCtx, lastX, lastY, x, y)
+            currentStroke.push({ x, y })
+        } else {
+            if (!ephemeralCtx) return
+            drawSegment(ephemeralCtx, lastX, lastY, x, y)
+            resetClearTimer()
+        }
 
         lastX = x
         lastY = y
-        resetClearTimer()
     }
 
-    /**
-     * 停止绘制
-     */
     function stopDraw() {
+        if (!isDrawing.value) return
+
+        if (drawingMode === PEN_MODE_PERSISTENT && currentStroke) {
+            strokes.push(currentStroke)
+            strokeCount.value = strokes.length
+            currentStroke = null
+        } else if (drawingMode === PEN_MODE_EPHEMERAL && ephemeralHasInk.value) {
+            // 抬笔后再开始 3 秒淡出计时
+            resetClearTimer()
+        }
+
         isDrawing.value = false
+        drawingMode = null
     }
 
-    /**
-     * 绑定事件监听器
-     */
     function bindEvents() {
-        if (!canvas) return
+        if (!persistentCanvas) return
 
-        // 指针事件（用于绘制）
         pointerDownHandler = (e) => startDraw(e)
         pointerMoveHandler = (e) => draw(e)
         pointerUpHandler = () => stopDraw()
         pointerLeaveHandler = () => stopDraw()
+        pointerCancelHandler = () => stopDraw()
+        blurHandler = () => stopDraw()
 
         document.addEventListener('pointerdown', pointerDownHandler)
         document.addEventListener('pointermove', pointerMoveHandler)
         document.addEventListener('pointerup', pointerUpHandler)
         document.addEventListener('pointerleave', pointerLeaveHandler)
+        document.addEventListener('pointercancel', pointerCancelHandler)
+        window.addEventListener('blur', blurHandler)
 
-        // 阻止触控笔引起的滚动
         touchMoveHandler = (e) => {
             if (isDrawing.value && isActive.value) {
                 e.preventDefault()
@@ -238,7 +356,6 @@ export function useDrawing() {
             capture: true
         })
 
-        // 阻止鼠标滚轮滚动
         wheelHandler = (e) => {
             if (isDrawing.value && isActive.value) {
                 e.preventDefault()
@@ -249,7 +366,6 @@ export function useDrawing() {
             capture: true
         })
 
-        // 阻止触控笔相关的手势
         gestureStartHandler = (e) => {
             if (isDrawing.value && isActive.value) {
                 e.preventDefault()
@@ -261,9 +377,6 @@ export function useDrawing() {
         })
     }
 
-    /**
-     * 解绑事件监听器
-     */
     function unbindEvents() {
         if (pointerDownHandler) {
             document.removeEventListener('pointerdown', pointerDownHandler)
@@ -281,6 +394,14 @@ export function useDrawing() {
             document.removeEventListener('pointerleave', pointerLeaveHandler)
             pointerLeaveHandler = null
         }
+        if (pointerCancelHandler) {
+            document.removeEventListener('pointercancel', pointerCancelHandler)
+            pointerCancelHandler = null
+        }
+        if (blurHandler) {
+            window.removeEventListener('blur', blurHandler)
+            blurHandler = null
+        }
         if (touchMoveHandler) {
             document.removeEventListener('touchmove', touchMoveHandler, { capture: true })
             touchMoveHandler = null
@@ -295,12 +416,11 @@ export function useDrawing() {
         }
     }
 
-    /**
-     * 销毁画布
-     */
     function destroyCanvas() {
         stopFade()
         clearTimeout(clearTimer)
+        clearTimer = null
+        fadeId = null
         unbindEvents()
 
         if (resizeHandler) {
@@ -308,40 +428,70 @@ export function useDrawing() {
             resizeHandler = null
         }
 
-        if (canvas && canvas.parentNode) {
-            canvas.parentNode.removeChild(canvas)
-            canvas = null
-            ctx = null
+        for (const layer of [persistentCanvas, ephemeralCanvas]) {
+            if (layer && layer.parentNode) {
+                layer.parentNode.removeChild(layer)
+            }
         }
+        persistentCanvas = null
+        persistentCtx = null
+        ephemeralCanvas = null
+        ephemeralCtx = null
 
+        strokes = []
+        currentStroke = null
+        strokeCount.value = 0
+        ephemeralHasInk.value = false
         isDrawing.value = false
+        drawingMode = null
         isActive.value = false
     }
 
     /**
-     * 激活绘制功能
+     * 切换画笔：临时笔 / 常驻笔。切换本身不清除已有笔迹。
      */
+    function setPenMode(mode) {
+        if (!PEN_MODES.has(mode) || penMode.value === mode) return
+        if (isDrawing.value) stopDraw()
+        penMode.value = mode
+    }
+
+    /**
+     * 撤销上一笔常驻批注
+     */
+    function undo() {
+        if (!strokes.length) return false
+        if (isDrawing.value && drawingMode === PEN_MODE_PERSISTENT) return false
+        strokes.pop()
+        strokeCount.value = strokes.length
+        redrawPersistent()
+        return true
+    }
+
+    /**
+     * 一键清空：同时清掉常驻层与临时层
+     */
+    function clear() {
+        if (isDrawing.value) stopDraw()
+        clearPersistentLayer()
+        clearEphemeralLayer()
+    }
+
     function activate() {
         if (isActive.value) return
 
         initCanvas()
+        if (!persistentCanvas) return
         bindEvents()
         isActive.value = true
-        console.log('绘制功能已激活（仅触控笔可用）')
     }
 
-    /**
-     * 停用绘制功能
-     */
     function deactivate() {
-        if (!isActive.value) return
+        if (!isActive.value && !persistentCanvas) return
 
         destroyCanvas()
-        isActive.value = false
-        console.log('绘制功能已停用')
     }
 
-    // 组件卸载时自动清理
     onUnmounted(() => {
         deactivate()
     })
@@ -349,9 +499,14 @@ export function useDrawing() {
     return {
         isActive,
         isDrawing,
+        penMode,
+        canUndo,
+        canClear,
         activate,
         deactivate,
-        clear: clearCanvas
+        clear,
+        undo,
+        setPenMode
     }
 }
 
@@ -365,33 +520,24 @@ export function useDrawing() {
  */
 export function useCoursewareAnnotation() {
     const route = useRoute()
-    const { isActive, isDrawing, activate, deactivate, clear } = useDrawing()
-
-    /** 当前路由是否展示课件正文。 */
-    function showsCourseware() {
-        return route.meta?.coursewareSurface === true
-    }
+    const drawing = useDrawing()
+    const isCoursewareSurface = computed(() => route.meta?.coursewareSurface === true)
 
     function sync() {
-        if (!showsCourseware()) {
-            deactivate()
+        if (!isCoursewareSurface.value) {
+            drawing.deactivate()
             return
         }
         // 换篇、换阅读模式时先擦掉上一篇的笔迹，避免串页
-        if (isActive.value) clear()
-        activate()
+        if (drawing.isActive.value) drawing.clear()
+        drawing.activate()
     }
 
     watch(() => route.fullPath, sync, { immediate: true })
 
-    // 组件卸载时清理
-    onUnmounted(() => {
-        deactivate()
-    })
-
     return {
-        isActive,
-        isDrawing
+        ...drawing,
+        isCoursewareSurface
     }
 }
 
