@@ -18,7 +18,14 @@ export const useArticleStore = defineStore('blog', () => {
         error.value = null
 
         try {
-            const manifests = await coursewareGateway.fetchManifests()
+            const auth = useAuthStore()
+            let manifests = []
+            try {
+                manifests = await coursewareGateway.fetchManifests()
+            } catch (manifestError) {
+                // 管理员不是学习者，/courseware/manifests 会返回 403；继续走自己的托管课件库。
+                if (!auth.isAdministrator) throw manifestError
+            }
             if (manifests.length) {
                 blogData.value = flattenManifests(manifests)
                 source.value = 'backend'
@@ -26,7 +33,6 @@ export const useArticleStore = defineStore('blog', () => {
             }
             // 管理员不是学员，学员清单对其为空；改用自己的托管课件库，
             // 否则权限/答案/批阅面板会因没有文章目录而一直停在加载态。
-            const auth = useAuthStore()
             if (auth.isAdministrator && auth.currentUser?.accountId != null) {
                 const hosted = flattenHostedArticles(
                     await coursewareGateway.listArticles(),

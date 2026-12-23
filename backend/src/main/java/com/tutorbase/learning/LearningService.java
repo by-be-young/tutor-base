@@ -138,10 +138,18 @@ class LearningService implements StudyProgressQuery {
                        count(*) FILTER (WHERE questions.review_status = 'pending') AS pending_reviews
                 FROM questions
                 JOIN LATERAL (
-                    SELECT DISTINCT subject
+                    SELECT subject
                     FROM public.courseware_catalog
                     WHERE article_id = questions.blog_id
                       AND (questions.teacher_account_id IS NULL OR teacher_account_id = questions.teacher_account_id)
+                    UNION
+                    SELECT article.subject
+                    FROM public.course_release_head AS head
+                    JOIN public.course_article AS article
+                      ON article.teacher_account_id = head.teacher_account_id
+                     AND article.release_id = head.release_id
+                    WHERE head.teacher_account_id = questions.teacher_account_id
+                      AND coalesce(article.legacy_article_id, article.article_id) = questions.blog_id
                 ) AS catalog ON true
                 WHERE %s
                 GROUP BY catalog.subject
