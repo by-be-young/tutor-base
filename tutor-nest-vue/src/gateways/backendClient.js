@@ -8,6 +8,8 @@ export class BackendGatewayError extends Error {
     this.name = 'BackendGatewayError'
     this.code = problem?.code || 'backend_request_failed'
     this.status = status
+    // 字段级校验错误（如 AI 助教一次返回多条校验原因），其他接口没有该字段时为空数组
+    this.errors = Array.isArray(problem?.errors) ? problem.errors : []
   }
 }
 

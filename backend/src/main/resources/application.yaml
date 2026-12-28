@@ -73,3 +73,10 @@ tutor:
     media-supabase-email: ${TUTOR_COURSEWARE_MEDIA_SUPABASE_EMAIL:}
     media-supabase-password: ${TUTOR_COURSEWARE_MEDIA_SUPABASE_PASSWORD:}
     media-bucket: ${TUTOR_COURSEWARE_MEDIA_BUCKET:courseware-media}
+  # AI 助教：老师自带 API Key；为空时落库加密口令回退到 tutor.identity.csrf-secret
+  assistant:
+    encryption-key: ${TUTOR_AI_ENCRYPTION_KEY:}
+    request-timeout: ${TUTOR_AI_REQUEST_TIMEOUT:PT90S}
+    max-output-tokens: ${TUTOR_AI_MAX_OUTPUT_TOKENS:4096}
+    max-input-chars: ${TUTOR_AI_MAX_INPUT_CHARS:20000}
+    max-batch-size: ${TUTOR_AI_MAX_BATCH_SIZE:10}

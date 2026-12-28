@@ -64,7 +64,9 @@ class FlywayMigrationTest {
             "course_layout",
             "course_folder",
             "course_template",
-            "account_api_token");
+            "account_api_token",
+            "ai_assistant_config",
+            "ai_assistant_job");
 
     @Container
     private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");
@@ -86,7 +88,7 @@ class FlywayMigrationTest {
                     .count();
         }
         assertThat(result.migrationsExecuted).isEqualTo((int) expectedMigrations);
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("27");
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("28");
         assertThat(flyway.migrate().migrationsExecuted).isZero();
 
         try (Connection connection = POSTGRES.createConnection("")) {
@@ -239,6 +241,17 @@ class FlywayMigrationTest {
             assertThat(hasColumn(connection, "article_answer_keys", "teacher_account_id")).isTrue();
             assertThat(hasColumn(connection, "account_api_token", "token_hash")).isTrue();
             assertThat(hasConstraint(connection, "account_api_token_name_check")).isTrue();
+            assertThat(hasColumn(connection, "ai_assistant_config", "api_key_ciphertext")).isTrue();
+            assertThat(hasColumn(connection, "ai_assistant_config", "api_key_hint")).isTrue();
+            assertThat(hasConstraint(connection, "ai_assistant_config_key_pair_check")).isTrue();
+            assertThat(hasConstraint(connection, "ai_assistant_config_provider_check")).isTrue();
+            assertThat(hasColumn(connection, "ai_assistant_job", "task_type")).isTrue();
+            assertThat(hasConstraint(connection, "ai_assistant_job_task_type_check")).isTrue();
+            assertThat(hasConstraint(connection, "ai_assistant_job_status_check")).isTrue();
+            assertThat(readCount(connection, """
+                    SELECT count(*) FROM pg_indexes
+                    WHERE schemaname = 'public' AND indexname = 'ai_assistant_job_account_idx'
+                    """)).isEqualTo(1);
             assertThat(hasColumn(connection, "article_question_submissions", "stem_snapshot")).isTrue();
             assertThat(hasColumn(connection, "wrong_questions", "teacher_account_id")).isTrue();
             assertThat(hasConstraint(connection, "course_copy_local_unique")).isTrue();

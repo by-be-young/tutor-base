@@ -69,3 +69,13 @@
 | 配额与运维（P5） | 已完成 | 存储配额 `tutor.courseware.quota-bytes`（超限 413 `courseware_quota_exceeded`）、用量统计（我的 / 全站，含孤儿数与水位 `usageRatio`/`level`）、容量水位（全站 `capacityBytes`/`capacityUsageRatio`/`capacityLevel`，≥80% 告警、≥95% 严重）、孤儿 blob 回收（默认 dryRun，引用判定覆盖历史版本与草稿）、全站指标 `GET /maintenance/metrics`、老师归档 `POST /maintenance/archive`（V25 审计动作 `archive`）、`/admin/courseware` 概览页显示存储水位 | Prometheus 导出（当前直读 `/maintenance/metrics`）、跨老师 blob 物理去重 |
 
 回归要求：`npm run test:courseware`、前端 87 项单测、49 个 SFC 检查与课件校验保持通过；`mvnw verify` 中 `FlywayMigrationTest` 必须包含新增表与列的断言。
+
+## AI 助教（2026-12-28）
+
+| 能力 | 状态 | 已完成 | 待完成 / 验证方式 |
+| --- | --- | --- | --- |
+| 配置与密钥保管 | 已接管 | V28 `ai_assistant_config`（按 `account_id` 主键、RLS + `tutor_base_runtime` 授权）；API Key 用 AES-256-GCM 加密落库（PBKDF2 派生，密文含版本与 IV），接口只返回脱敏 `apiKeyHint`；`PUT /config` 留空不覆盖 Key、`DELETE /config/key` 单独清空；`ApiKeyCipherTest` 6 项 | 生产需配置 `TUTOR_AI_ENCRYPTION_KEY`（缺省回退 `tutor.identity.csrf-secret`） |
+| 服务商预设与一键配置 | 已接管 | 预设 deepseek / openai / moonshot / dashscope / zhipu / custom；Base URL 仅允许 https（回环可 http），拒绝内嵌账号、query、fragment、`..` 与私网 / 链路本地 / 云元数据地址；`POST /config/presets/{presetKey}/quick-setup` 写入预设地址与模型、保存 Key 并立即测试连通性；`AiProviderPresetsTest` 5 项 | — |
+| 上游调用 | 已接管 | `OpenAiCompatibleChatClient` 用 JDK HttpClient 调用 `{baseUrl}/chat/completions`，reasoner / o1 / o3 跳过 `response_format`；错误映射 `ai_upstream_auth_failed` / `ai_upstream_rate_limited` / `ai_upstream_unreachable` / `ai_upstream_timeout`（504）/ `ai_upstream_error`，不泄露 Key；`OpenAiCompatibleChatClientTest` 7 项（JDK HttpServer） | 生产网络出站白名单需放行各服务商域名 |
+| 课件整理 / 自动批改 / 参考答案 / 学情点评 | 已接管 | `POST /tasks/courseware`（material / normalize，校验失败自动修复一轮，`save=true` 写入我的课件并同步参考答案）、`GET /review-queue`、`POST /tasks/auto-grade`（建议或 `apply=true` 写入，复用批阅规则与错题本）、`POST /tasks/answer-keys`（只补空答案，`overwrite` 覆盖）、`POST /tasks/learner-report`；任务写入 `ai_assistant_job` 并统计 Token / 耗时 / 近 7 天用量；`AssistantPromptCodecTest` 9 项 | 集成测试需 Testcontainers 环境 |
+| HTTP 契约与前端 | 已接管 | `AdminAiAssistantController` 10 个接口全部 `Cache-Control: no-store`；`AssistantHttpExceptionHandler` 映射 400 `assistant_validation_failed`（含 `errors[]`）、409 `ai_assistant_not_configured`、404 `ai_assistant_not_found`、400 `assistant_no_questions`、502 `ai_output_invalid` 与上游错误；`AdminAiAssistantControllerTest` 8 项；前端 `aiAssistantGateway`、`AdminAssistantView` + 6 个面板、导航入口、`aiAssistantGateway.test.js` 3 项；`openapi.yaml` 已收录 10 个接口与 22 个 schema | 需要真实 API Key 走一次端到端验收（连通性测试 → 课件整理 → 批改） |

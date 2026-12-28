@@ -3006,6 +3006,350 @@ paths:
         '403':
           $ref: '#/components/responses/Problem'
 
+  /admin/ai-assistant/config:
+    get:
+      operationId: getAiAssistantConfig
+      summary: 读取我的 AI 助教配置（API Key 只写不读）
+      description: >-
+        以当前会话账户为隔离键。响应只含脱敏 `apiKeyHint`，不返回明文 Key；
+        同时返回服务商预设（含 DeepSeek）与输入 / 批量 / 队列限制。
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: 当前配置；从未保存过时返回默认值且 `hasKey=false`。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AiAssistantConfig'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+    put:
+      operationId: saveAiAssistantConfig
+      summary: 保存 AI 助教配置
+      description: >-
+        每位老师独立保存自己的服务商、Base URL、模型与 API Key。`apiKey` 留空表示不修改已保存的 Key，
+        也不会重置上次验证结果；`removeApiKey=true` 与 `apiKey` 互斥。
+        Base URL 必须是 https（本机模型可用 http://127.0.0.1 或 http://localhost），
+        不接受内嵌账号、query、fragment、`..` 以及私网 / 链路本地 / 云元数据地址。
+        Key 使用 AES-256-GCM 加密落库。校验失败返回 400 `assistant_validation_failed`，`errors` 列出每条原因。
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AiAssistantConfigSaveRequest'
+      responses:
+        '200':
+          description: 保存后的配置。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AiAssistantConfig'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+  /admin/ai-assistant/config/key:
+    delete:
+      operationId: clearAiAssistantApiKey
+      summary: 清除已保存的 API Key
+      description: 保留服务商、Base URL、模型与启用状态，仅清空 Key；从未保存过配置时返回 400 `assistant_validation_failed`。
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '200':
+          description: 清空 Key 后的配置（`hasKey=false`）。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AiAssistantConfig'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+  /admin/ai-assistant/config/test:
+    post:
+      operationId: testAiAssistantConnection
+      summary: 测试 AI 模型连通性
+      description: >-
+        向配置的模型发送一次最小请求并记录验证结果。上游失败同样返回 200，此时 `ok=false` 且 `message` 说明原因；
+        配置未就绪（未保存 Key 或已停用）返回 409 `ai_assistant_not_configured`。
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '200':
+          description: 测试结果。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AiAssistantTestResult'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+  /admin/ai-assistant/config/presets/{presetKey}/quick-setup:
+    post:
+      operationId: quickSetupAiAssistantProvider
+      summary: 一键配置内置服务商（如 DeepSeek）
+      description: >-
+        按预设写入官方 Base URL 与模型并立即测试连通性；不传 `model` 时使用预设默认模型。
+        已有 Key 时可省略 `apiKey` 沿用已保存的 Key。自定义预设不支持一键配置，返回 400 `assistant_validation_failed`。
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+        - name: presetKey
+          in: path
+          required: true
+          description: 预设标识：deepseek / openai / moonshot / dashscope / zhipu / custom。
+          schema:
+            type: string
+            pattern: '^[a-z0-9-]{1,32}$'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AiAssistantQuickSetupRequest'
+      responses:
+        '200':
+          description: 保存后的配置与立即执行的连接测试结果。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AiAssistantQuickSetupResult'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+  /admin/ai-assistant/tasks/courseware:
+    post:
+      operationId: organizeCoursewareWithAi
+      summary: 用 AI 整理课件为网站格式
+      description: >-
+        `mode=material` 把原始讲义整理为符合平台规范的 Markdown 课件（可附带指定数量的练习题与参考答案）；
+        `mode=normalize` 规范化已有 Markdown。生成后先用平台校验器预检，失败时把校验错误反馈给模型自动修复一轮。
+        `save=true` 时直接写入「我的课件」（需学科），返回 `articleId`，并同步参考答案。
+        请求已同步阻塞直到模型返回；模型输出不可解析或校验仍不通过返回 502 `ai_output_invalid`。
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AiAssistantCoursewareRequest'
+      responses:
+        '200':
+          description: 整理结果（含 Markdown 正文与参考答案）。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AiAssistantCoursewareResult'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '502':
+          $ref: '#/components/responses/Problem'
+  /admin/ai-assistant/review-queue:
+    get:
+      operationId: getAiAssistantReviewQueue
+      summary: 待批阅作答队列
+      description: 只列出当前老师可见范围内 `review_status=pending` 的作答，附带题干快照、参考答案与学员作答。
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: learnerId
+          in: query
+          description: 只看某位学员；不传为全部可见学员。
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 30
+      responses:
+        '200':
+          description: 待批阅队列。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AiAssistantReviewQueue'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+  /admin/ai-assistant/tasks/auto-grade:
+    post:
+      operationId: autoGradeWithAi
+      summary: 用 AI 自动批改待批阅作答
+      description: >-
+        逐题调用模型给出 `correct / partial / wrong` 与理由。`apply=true` 时直接写入批阅结果（与批阅页同一套校验与错题本规则），
+        否则只返回建议、之后可逐题采纳。前序调用失败会中止后续并标记为跳过；全部失败时记录失败任务并返回上游错误。
+        没有待批阅作答返回 400 `assistant_validation_failed`。
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AiAssistantAutoGradeRequest'
+      responses:
+        '200':
+          description: 本批批改结果与剩余待批阅数量。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AiAssistantGradeBatchResult'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '502':
+          $ref: '#/components/responses/Problem'
+        '504':
+          $ref: '#/components/responses/Problem'
+  /admin/ai-assistant/tasks/answer-keys:
+    post:
+      operationId: generateAnswerKeysWithAi
+      summary: 用 AI 生成课件参考答案
+      description: >-
+        读取本人某篇已发布课件的正文，按题号生成标准答案与解析。默认只补全尚无答案的题目，`overwrite=true` 覆盖已有答案；
+        `apply=false` 仅预览。写入时自动批改开关保持关闭，不改变已有练习设置。课件没有作答空位返回 400 `assistant_no_questions`。
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AiAssistantAnswerKeysRequest'
+      responses:
+        '200':
+          description: 生成与写入结果。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AiAssistantAnswerKeysResult'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '502':
+          $ref: '#/components/responses/Problem'
+  /admin/ai-assistant/tasks/learner-report:
+    post:
+      operationId: generateLearnerReportWithAi
+      summary: 用 AI 生成学员学情点评
+      description: >-
+        汇总当前老师可见的学员数据（积分等级、近 30 天活跃、各学科提交进度、最近提交）后让模型撰写阶段反馈。
+        学员不存在或未被当前老师认领返回 404 `ai_assistant_not_found`。
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AiAssistantLearnerReportRequest'
+      responses:
+        '200':
+          description: 学情点评正文。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AiAssistantLearnerReportResult'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '502':
+          $ref: '#/components/responses/Problem'
+  /admin/ai-assistant/jobs:
+    get:
+      operationId: listAiAssistantJobs
+      summary: AI 助教任务记录与用量统计
+      description: 按创建时间倒序返回最近的 AI 任务（含连接测试），并附带累计成功 / 失败、总 Token 与近 7 天任务数。
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+      responses:
+        '200':
+          description: 用量与任务列表。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AiAssistantJobs'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+
 components:
   parameters:
     CsrfHeader:
@@ -5690,3 +6034,538 @@ components:
         clearedHeads:
           type: integer
           minimum: 0
+    AiAssistantConfig:
+      type: object
+      additionalProperties: false
+      required: [provider, providerLabel, baseUrl, model, hasKey, apiKeyHint, enabled, ready, lastVerifiedAt, lastVerifyOk, lastVerifyMessage, updatedAt, presets, limits]
+      properties:
+        provider:
+          type: string
+          description: 服务商标识：deepseek / openai / moonshot / dashscope / zhipu / custom。
+        providerLabel:
+          type: string
+        baseUrl:
+          type: string
+        model:
+          type: string
+        hasKey:
+          type: boolean
+          description: 是否已保存 API Key（明文永不返回）。
+        apiKeyHint:
+          type: [string, 'null']
+          description: 脱敏尾部，形如 `sk-…abcd`。
+        enabled:
+          type: boolean
+        ready:
+          type: boolean
+          description: true 表示已保存 Key、已启用且可以调用 AI 任务。
+        lastVerifiedAt:
+          type: [string, 'null']
+          format: date-time
+        lastVerifyOk:
+          type: [boolean, 'null']
+        lastVerifyMessage:
+          type: [string, 'null']
+        updatedAt:
+          type: [string, 'null']
+          format: date-time
+        presets:
+          type: array
+          items:
+            $ref: '#/components/schemas/AiAssistantPreset'
+        limits:
+          $ref: '#/components/schemas/AiAssistantLimits'
+    AiAssistantPreset:
+      type: object
+      additionalProperties: false
+      required: [key, label, baseUrl, defaultModel, models, description, apiKeyUrl, custom]
+      properties:
+        key:
+          type: string
+        label:
+          type: string
+        baseUrl:
+          type: string
+        defaultModel:
+          type: string
+        models:
+          type: array
+          items:
+            $ref: '#/components/schemas/AiAssistantModelOption'
+        description:
+          type: string
+        apiKeyUrl:
+          type: [string, 'null']
+        custom:
+          type: boolean
+          description: true 表示自定义服务商，不支持一键配置。
+    AiAssistantModelOption:
+      type: object
+      additionalProperties: false
+      required: [id, label, note]
+      properties:
+        id:
+          type: string
+        label:
+          type: string
+        note:
+          type: string
+    AiAssistantLimits:
+      type: object
+      additionalProperties: false
+      required: [maxInputChars, maxBatchSize, maxOutputTokens, timeoutSeconds, queuePageSize]
+      properties:
+        maxInputChars:
+          type: integer
+          minimum: 1
+        maxBatchSize:
+          type: integer
+          minimum: 1
+        maxOutputTokens:
+          type: integer
+          minimum: 1
+        timeoutSeconds:
+          type: integer
+          minimum: 1
+        queuePageSize:
+          type: integer
+          minimum: 1
+    AiAssistantConfigSaveRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        provider:
+          type: string
+          maxLength: 32
+        baseUrl:
+          type: string
+          maxLength: 500
+        model:
+          type: string
+          maxLength: 120
+        apiKey:
+          type: string
+          minLength: 8
+          maxLength: 400
+          description: 可见 ASCII 字符；留空表示不修改已保存的 Key。
+        removeApiKey:
+          type: boolean
+          default: false
+          description: 与 `apiKey` 互斥。
+        enabled:
+          type: boolean
+    AiAssistantQuickSetupRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        provider:
+          type: string
+          description: 可省略；若填写必须与路径中的 presetKey 一致（大小写不敏感）。
+        model:
+          type: string
+          maxLength: 120
+        apiKey:
+          type: string
+          minLength: 8
+          maxLength: 400
+    AiAssistantQuickSetupResult:
+      type: object
+      additionalProperties: false
+      required: [config, test]
+      properties:
+        config:
+          $ref: '#/components/schemas/AiAssistantConfig'
+        test:
+          $ref: '#/components/schemas/AiAssistantTestResult'
+    AiAssistantTestResult:
+      type: object
+      additionalProperties: false
+      required: [ok, latencyMs, model, message, testedAt]
+      properties:
+        ok:
+          type: boolean
+        latencyMs:
+          type: integer
+          minimum: 0
+        model:
+          type: string
+        message:
+          type: string
+        testedAt:
+          type: string
+          format: date-time
+    AiAssistantCoursewareRequest:
+      type: object
+      additionalProperties: false
+      required: [sourceText]
+      properties:
+        mode:
+          type: string
+          enum: [material, normalize]
+          default: material
+        title:
+          type: string
+          maxLength: 80
+          description: "`material` 模式必填；`normalize` 可留空。"
+        subject:
+          type: string
+          maxLength: 40
+          description: "`save=true` 时必填。"
+        logicalPath:
+          type: string
+          maxLength: 200
+          description: 保存路径（如 `英语/定语从句.md`）；留空时按学科与标题生成。
+        questionCount:
+          type: integer
+          minimum: 0
+          maximum: 20
+          default: 4
+          description: 新增练习题数量；`normalize` 模式忽略。
+        sourceText:
+          type: string
+          maxLength: 20000
+        save:
+          type: boolean
+          default: false
+    AiAssistantAnswer:
+      type: object
+      additionalProperties: false
+      required: [questionId, answer, explanation]
+      properties:
+        questionId:
+          type: string
+        answer:
+          type: string
+        explanation:
+          type: string
+    AiAssistantCoursewareResult:
+      type: object
+      additionalProperties: false
+      required: [jobId, title, logicalPath, subject, markdown, validationErrors, valid, saved, articleId, answers, model, promptTokens, completionTokens, durationMs]
+      properties:
+        jobId:
+          type: integer
+          format: int64
+        title:
+          type: string
+        logicalPath:
+          type: string
+        subject:
+          type: string
+        markdown:
+          type: string
+        validationErrors:
+          type: array
+          items:
+            type: string
+        valid:
+          type: boolean
+        saved:
+          type: boolean
+        articleId:
+          type: [integer, 'null']
+          format: int64
+          description: 已保存时的课件编号，仅预览时为 null。
+        answers:
+          type: array
+          items:
+            $ref: '#/components/schemas/AiAssistantAnswer'
+        model:
+          type: string
+        promptTokens:
+          type: integer
+          minimum: 0
+        completionTokens:
+          type: integer
+          minimum: 0
+        durationMs:
+          type: integer
+          minimum: 0
+    AiAssistantPendingReview:
+      type: object
+      additionalProperties: false
+      required: [submissionId, learnerId, learnerUsername, articleId, articleTitle, questionId, stem, referenceAnswer, learnerAnswer, submittedAt]
+      properties:
+        submissionId:
+          type: integer
+          format: int64
+        learnerId:
+          type: integer
+          format: int64
+        learnerUsername:
+          type: string
+        articleId:
+          type: integer
+          format: int64
+        articleTitle:
+          type: string
+        questionId:
+          type: string
+        stem:
+          type: string
+        referenceAnswer:
+          type: string
+        learnerAnswer:
+          type: string
+        submittedAt:
+          type: string
+          format: date-time
+    AiAssistantReviewQueue:
+      type: object
+      additionalProperties: false
+      required: [total, items]
+      properties:
+        total:
+          type: integer
+          minimum: 0
+          description: 待批阅总数（不受 limit 影响）。
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AiAssistantPendingReview'
+    AiAssistantAutoGradeRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        learnerId:
+          type: integer
+          format: int64
+          minimum: 1
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 50
+          default: 3
+          description: 单次批改题数，受服务端 `maxBatchSize` 限制。
+        apply:
+          type: boolean
+          default: false
+          description: true 直接写入批阅结果；false 仅返回建议。
+    AiAssistantGradeItem:
+      type: object
+      additionalProperties: false
+      required: [submissionId, learnerId, learnerUsername, articleId, articleTitle, questionId, result, confidence, reason, applied, error]
+      properties:
+        submissionId:
+          type: integer
+          format: int64
+        learnerId:
+          type: integer
+          format: int64
+        learnerUsername:
+          type: string
+        articleId:
+          type: integer
+          format: int64
+        articleTitle:
+          type: string
+        questionId:
+          type: string
+        result:
+          type: [string, 'null']
+          enum: [correct, partial, wrong, null]
+        confidence:
+          type: number
+          minimum: 0
+          maximum: 1
+        reason:
+          type: [string, 'null']
+          maxLength: 60
+          description: 中文判断理由，最多 60 字（超长由服务端截断并补省略号）。
+        applied:
+          type: boolean
+        error:
+          type: [string, 'null']
+          description: 非空表示该题判断失败或被跳过。
+    AiAssistantGradeBatchResult:
+      type: object
+      additionalProperties: false
+      required: [jobId, apply, graded, failed, remaining, items, model, promptTokens, completionTokens, durationMs]
+      properties:
+        jobId:
+          type: integer
+          format: int64
+        apply:
+          type: boolean
+        graded:
+          type: integer
+          minimum: 0
+        failed:
+          type: integer
+          minimum: 0
+        remaining:
+          type: integer
+          minimum: 0
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AiAssistantGradeItem'
+        model:
+          type: string
+        promptTokens:
+          type: integer
+          minimum: 0
+        completionTokens:
+          type: integer
+          minimum: 0
+        durationMs:
+          type: integer
+          minimum: 0
+    AiAssistantAnswerKeysRequest:
+      type: object
+      additionalProperties: false
+      required: [articleId]
+      properties:
+        articleId:
+          type: integer
+          format: int64
+          minimum: 1
+        overwrite:
+          type: boolean
+          default: false
+        apply:
+          type: boolean
+          default: false
+    AiAssistantAnswerKeysResult:
+      type: object
+      additionalProperties: false
+      required: [jobId, articleId, articleTitle, generated, applied, items, message, model, promptTokens, completionTokens, durationMs]
+      properties:
+        jobId:
+          type: [integer, 'null']
+          format: int64
+          description: 未生成任何答案时为 null。
+        articleId:
+          type: integer
+          format: int64
+        articleTitle:
+          type: string
+        generated:
+          type: integer
+          minimum: 0
+        applied:
+          type: boolean
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AiAssistantAnswer'
+        message:
+          type: string
+        model:
+          type: string
+        promptTokens:
+          type: integer
+          minimum: 0
+        completionTokens:
+          type: integer
+          minimum: 0
+        durationMs:
+          type: integer
+          minimum: 0
+    AiAssistantLearnerReportRequest:
+      type: object
+      additionalProperties: false
+      required: [learnerId]
+      properties:
+        learnerId:
+          type: integer
+          format: int64
+          minimum: 1
+    AiAssistantLearnerReportResult:
+      type: object
+      additionalProperties: false
+      required: [jobId, learnerId, learnerUsername, report, model, promptTokens, completionTokens, durationMs]
+      properties:
+        jobId:
+          type: integer
+          format: int64
+        learnerId:
+          type: integer
+          format: int64
+        learnerUsername:
+          type: string
+        report:
+          type: string
+        model:
+          type: string
+        promptTokens:
+          type: integer
+          minimum: 0
+        completionTokens:
+          type: integer
+          minimum: 0
+        durationMs:
+          type: integer
+          minimum: 0
+    AiAssistantUsage:
+      type: object
+      additionalProperties: false
+      required: [totalJobs, succeededJobs, failedJobs, totalTokens, jobs7d]
+      properties:
+        totalJobs:
+          type: integer
+          minimum: 0
+        succeededJobs:
+          type: integer
+          minimum: 0
+        failedJobs:
+          type: integer
+          minimum: 0
+        totalTokens:
+          type: integer
+          format: int64
+          minimum: 0
+        jobs7d:
+          type: integer
+          minimum: 0
+    AiAssistantJob:
+      type: object
+      additionalProperties: false
+      required: [id, taskType, taskTypeLabel, status, provider, model, title, summary, promptTokens, completionTokens, durationMs, errorCode, errorMessage, createdAt]
+      properties:
+        id:
+          type: integer
+          format: int64
+        taskType:
+          type: string
+          enum: [connection_test, courseware, auto_grade, answer_keys, learner_report]
+        taskTypeLabel:
+          type: string
+        status:
+          type: string
+          enum: [succeeded, failed]
+        provider:
+          type: string
+        model:
+          type: string
+        title:
+          type: string
+        summary:
+          type: string
+        promptTokens:
+          type: integer
+          minimum: 0
+        completionTokens:
+          type: integer
+          minimum: 0
+        durationMs:
+          type: integer
+          minimum: 0
+        errorCode:
+          type: [string, 'null']
+        errorMessage:
+          type: [string, 'null']
+        createdAt:
+          type: string
+          format: date-time
+    AiAssistantJobs:
+      type: object
+      additionalProperties: false
+      required: [usage, jobs]
+      properties:
+        usage:
+          $ref: '#/components/schemas/AiAssistantUsage'
+        jobs:
+          type: array
+          items:
+            $ref: '#/components/schemas/AiAssistantJob'

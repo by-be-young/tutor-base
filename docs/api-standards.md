@@ -318,3 +318,32 @@
 - 审计：`course_operation_log.api_token_id` 记录本次操作使用的令牌；网页会话操作该列为 `NULL`。
 - 错误码：`invalid_api_token`（401）、`api_token_scope_forbidden`（403）、`api_token_not_found`（404）、`rate_limited`（429，带 `Retry-After`）。
 - 面向老师的接口清单见 [agent-courseware-api.md](agent-courseware-api.md)，设计说明见 [agent-courseware-access-design.md](agent-courseware-access-design.md)。
+
+## 11. AI 助教（2026-12-28）
+
+- 接口前缀 `/api/v1/admin/ai-assistant`，仅登录管理员的网页会话可用（`sessionCookie` + 写操作 `X-CSRF-TOKEN`）；以 `principal.accountId()` 为隔离键，每位老师只能读写自己的配置、任务与可见范围内学员 / 课件数据。所有响应带 `Cache-Control: no-store`。
+- API Key 只写不读：`GET /config`、`PUT /config`、`DELETE /config/key`、`POST /config/presets/{presetKey}/quick-setup` 只返回脱敏 `apiKeyHint`；密文以 AES-256-GCM 落库（`tutor.assistant.encryption-key`，缺省回退 `tutor.identity.csrf-secret`）。
+- `PUT /config`：`apiKey` 留空表示不修改已保存 Key 且不重置上次验证结果；`removeApiKey=true` 与 `apiKey` 互斥；`apiKey` 长度 8–400 且只接受可见 ASCII；`model` ≤120 且不含空白；`baseUrl` ≤500，仅允许 https（`127.0.0.1`/`localhost` 可 http），禁止内嵌账号、query、fragment、`..`、私网 / 链路本地 / 云元数据地址。
+- `POST /config/presets/{presetKey}/quick-setup`：预设 `deepseek`、`openai`、`moonshot`、`dashscope`、`zhipu`、`custom`；`custom` 不支持一键配置（400）；`model` 省略用预设默认模型；已有 Key 时 `apiKey` 可省略；返回 `{ config, test }`。
+- 任务接口（同步阻塞到模型返回，受 `tutor.assistant.request-timeout` 默认 90 秒限制）：
+  - `POST /tasks/courseware`：`mode` ∈ `material`/`normalize`，`sourceText` ≤ `maxInputChars`（默认 20000），`questionCount` 0–20，`title` ≤80，`subject` ≤40，`logicalPath` ≤200；`save=true` 需 `subject`，写入「我的课件」并同步参考答案。
+  - `GET /review-queue?learnerId=&limit=`：`limit` 1–50（默认 30），`total` 为待批阅总数；只列当前老师可见范围内 `pending` 的作答。
+  - `POST /tasks/auto-grade`：`limit` 1–`maxBatchSize`（默认 3，上限 10），`apply=false` 只给建议；上游失败中止后续并标记跳过；全部失败记失败任务并返回上游错误。
+  - `POST /tasks/answer-keys`：`articleId` 必填；默认只补空答案，`overwrite=true` 覆盖；正文无作答空位返回 `assistant_no_questions`。
+  - `POST /tasks/learner-report`：`learnerId` 必填；学员不存在或未被当前老师认领返回 `ai_assistant_not_found`。
+- `GET /jobs?limit=`：`limit` 1–50（默认 20），返回 `usage`（累计 / 成功 / 失败 / 总 Token / 近 7 天）与按时间倒序的任务列表。
+- 错误码：
+
+  | code | HTTP | 说明 |
+  | --- | --- | --- |
+  | `assistant_validation_failed` | 400 | 请求参数校验失败，`errors[]` 逐条说明 |
+  | `assistant_no_questions` | 400 | 课件正文没有作答空位，无法生成参考答案 |
+  | `ai_assistant_not_configured` | 409 | 未保存 API Key、已停用或配置不可用 |
+  | `ai_assistant_not_found` | 404 | 课件不存在 / 未发布 / 正文缺失，或学员不可见 |
+  | `ai_output_invalid` | 502 | 模型输出无法解析或校验仍不通过 |
+  | `ai_upstream_auth_failed` | 502 | 上游拒绝 API Key（401/403），不区分具体原因以免探测 |
+  | `ai_upstream_rate_limited` | 502 | 上游限流（429） |
+  | `ai_upstream_unreachable` | 502 | 无法连接上游（DNS / 连接 / TLS 失败） |
+  | `ai_upstream_timeout` | 504 | 上游请求超时（`tutor.assistant.request-timeout`） |
+  | `ai_upstream_error` | 502 | 上游返回其他错误或响应格式异常 |
+- 契约见 `backend/api/openapi.yaml` 的 `/admin/ai-assistant/**` 与 `AiAssistant*` schema。

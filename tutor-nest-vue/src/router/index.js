@@ -76,6 +76,12 @@ const routes = [
         meta: { adminTitle: '上传指南' }
       },
       {
+        path: 'ai-assistant',
+        name: 'AdminAssistant',
+        component: () => import('@/views/admin/AdminAssistantView.vue'),
+        meta: { adminTitle: 'AI 助教' }
+      },
+      {
         path: 'answers',
         // 答案设置已并入「课件」页（标签页），旧链接按标签页打开
         redirect: to => ({ name: 'AdminCoursewareOverview', query: { ...to.query, tab: 'answers' } })

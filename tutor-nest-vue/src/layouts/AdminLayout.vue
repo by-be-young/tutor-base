@@ -21,6 +21,12 @@
         </nav>
 
         <div class="admin-header__actions">
+          <router-link to="/admin/ai-assistant" class="admin-guide"
+            :class="{ 'is-active': route.path === '/admin/ai-assistant' }" aria-label="AI 助教" title="AI 助教">
+            <i class="fas fa-robot" aria-hidden="true"></i>
+            <span class="admin-guide__label">AI 助教</span>
+          </router-link>
+
           <router-link to="/admin/guide" class="admin-guide" :class="{ 'is-active': route.path === '/admin/guide' }"
             aria-label="上传指南" title="上传指南">
             <i class="fas fa-graduation-cap" aria-hidden="true"></i>
@@ -70,8 +76,8 @@
       </div>
     </header>
 
-    <!-- 页面标题：课件页由标签直接导航，不再重复标题；上传指南自带 Hero，也不需要页头标题 -->
-    <div v-if="route.name !== 'AdminCoursewareOverview' && route.name !== 'AdminUploadGuide'" class="admin-pagehead">
+    <!-- 页面标题：课件页、上传指南与 AI 助教自带页内标题/状态条，不再重复标题 -->
+    <div v-if="!['AdminCoursewareOverview', 'AdminUploadGuide', 'AdminAssistant'].includes(route.name)" class="admin-pagehead">
       <h1 class="admin-pagehead__title">{{ pageTitle }}</h1>
     </div>
 

@@ -34,6 +34,7 @@
 | 批阅 | 按学员/学科筛选；待批阅、已批阅、未提交、全部四种视图；查看作答与参考答案；正确/半对/错误三档批阅 |
 | 课件 | 同步课件目录、认领/释放学科、单篇认领/释放（排除）、**放弃课件（`已放弃` 分类，不计入待认领）**、我的/待认领/已放弃/全部目录、参考答案与自动批阅开关 |
 | 注册审核 | **仅超级管理员（`young`）**：查看待审核/已通过/已驳回教师申请，通过后创建管理员账户，驳回需写理由 |
+| AI 助教 | `/admin/ai-assistant`：老师自填大模型 API Key（**DeepSeek 一键配置**：填 Key 即写入官方地址与模型并立即测试连通性）、服务商预设、连通性测试、任务记录；可用 AI 整理课件为网站格式（可保存到「我的课件」）、自动批改待批阅作答（建议或直接写入）、生成参考答案、生成学情点评 |
 | 我的 | 管理员账户信息与密码 |
 
 ### 平台
@@ -42,6 +43,7 @@
 - 授权：科目归属（`student.subjects`，只表示学哪几科）与内容授权（`student.permissions`，文章 ID 白名单）分离；学员认领（一人一管理员）、课件认领（学科多对多 + 单篇 + 排除 + 放弃）。
 - 激励：签到（100/日，月度第 7/14 次 +100）、积分、抽卡（80/张、稀有 5%、UP 50%、ISO 周轮换）、7 类分级成就、9 项周期/限时任务、7 段成长等级（每 200 累计积分一级）。
 - 运维：`/system/status`、liveness/readiness、Flyway 迁移、运行角色最小权限与 RLS、密钥扫描。
+- AI 助教：每位老师独立配置 OpenAI 兼容模型（DeepSeek 一键配置）；API Key 以 AES-256-GCM 加密落库且接口只返回脱敏尾部，Base URL 仅允许 https（内网 / 云元数据地址被拒）；任务逐次记录耗时、Token 与失败原因。
 
 ---
 
@@ -58,7 +60,7 @@ flowchart LR
 ```
 
 - **前端**：Vue 3.4、Vite 5、Pinia、Vue Router（hash 模式）、Font Awesome、KaTeX（CDN）、marked。
-- **后端**：Java 21 LTS、Spring Boot 4.1、Spring Security、JdbcClient；按业务能力分包：`identity`、`learning`、`wrongbook`、`checkin`、`rewards`、`growth`、`administration`、`system`、`shared`。
+- **后端**：Java 21 LTS、Spring Boot 4.1、Spring Security、JdbcClient；按业务能力分包：`identity`、`learning`、`wrongbook`、`checkin`、`rewards`、`growth`、`administration`、`assistant`、`system`、`shared`。
 - **数据库**：PostgreSQL 17；Flyway `V1`–`V19`；应用使用受限角色 `tutor_base_runtime`（无 DDL 权限）。
 - **测试**：Node Test（前端 gateway/工具）、JUnit + MockMvc + Testcontainers PostgreSQL、Playwright 端到端。
 - **内容**：正文全部来自数据库（发布版本 blob）；仓库不再保存 Markdown 课件、文章索引或课件图片。课件图片存放在 Supabase Storage 公开桶 `courseware-media`，桶内用可读 ASCII slug（如 `chemistry-1-2-preparation-5.png`）。内容授权控制导航与学习数据，**不保证正文 URL 保密**。
