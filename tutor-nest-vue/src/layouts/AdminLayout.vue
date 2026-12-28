@@ -534,28 +534,6 @@ onBeforeUnmount(() => {
   }
 }
 
-/* 320px 级窄屏：顶栏同时容纳品牌、指南、搜索与账户头像，收紧间距避免右侧溢出 */
-@media (max-width: 420px) {
-  .admin-header__inner {
-    gap: 8px;
-    padding: 0 12px;
-  }
-
-  .admin-header__actions {
-    gap: 6px;
-  }
-
-  .admin-guide,
-  .admin-search {
-    padding: 0 9px;
-  }
-
-  .admin-user__trigger {
-    gap: 6px;
-    padding: 0 6px;
-  }
-}
-
 @media (max-width: 900px) {
   .admin-nav {
     display: none;
@@ -619,6 +597,40 @@ onBeforeUnmount(() => {
     color: var(--ink);
     background: var(--lime);
     border: 1px solid var(--ink);
+  }
+}
+
+/* 320px 级窄屏：顶栏同时容纳品牌、AI 助教、指南、搜索与账户头像，收起品牌副标题并收紧间距，避免右侧溢出 */
+@media (max-width: 420px) {
+  .admin-header__inner {
+    gap: 8px;
+    padding: 0 12px;
+  }
+
+  .admin-brand {
+    gap: 8px;
+  }
+
+  .admin-brand__text span {
+    display: none;
+  }
+
+  .admin-brand__text strong {
+    font-size: 0.9rem;
+  }
+
+  .admin-header__actions {
+    gap: 6px;
+  }
+
+  .admin-guide,
+  .admin-search {
+    padding: 0 9px;
+  }
+
+  .admin-user__trigger {
+    gap: 6px;
+    padding: 0 6px;
   }
 }
 </style>
