@@ -29,18 +29,18 @@ class OpenAiCompatibleChatClientTest {
     void sendsOpenAiCompatibleRequestAndParsesUsage() throws IOException {
         AtomicReference<CapturedRequest> captured = new AtomicReference<>();
         HttpServer server = start(200, """
-                {"id":"chatcmpl-1","model":"deepseek-chat","choices":[{"index":0,"message":{"role":"assistant","content":"连接成功"}}],
+                {"id":"chatcmpl-1","model":"deepseek-flash","choices":[{"index":0,"message":{"role":"assistant","content":"连接成功"}}],
                  "usage":{"prompt_tokens":12,"completion_tokens":4,"total_tokens":16}}
                 """, captured);
         try {
-            ChatRequest request = new ChatRequest(url(server, "/v1"), API_KEY, "deepseek-chat",
+            ChatRequest request = new ChatRequest(url(server, "/v1"), API_KEY, "deepseek-flash",
                     "系统提示", "用户提示", 512, 0.2, true);
             AiChatClient.ChatResult result = client().complete(request);
 
             assertEquals("连接成功", result.content());
             assertEquals(12, result.promptTokens());
             assertEquals(4, result.completionTokens());
-            assertEquals("deepseek-chat", result.model());
+            assertEquals("deepseek-flash", result.model());
             assertTrue(result.durationMs() >= 0);
 
             CapturedRequest actual = captured.get();
@@ -49,7 +49,7 @@ class OpenAiCompatibleChatClientTest {
             assertEquals("Bearer " + API_KEY, actual.authorization());
             assertTrue(actual.contentType().startsWith("application/json"));
             JsonNode body = objectMapper.readTree(actual.body());
-            assertEquals("deepseek-chat", body.path("model").asString());
+            assertEquals("deepseek-flash", body.path("model").asString());
             assertEquals("system", body.path("messages").get(0).path("role").asString());
             assertEquals("用户提示", body.path("messages").get(1).path("content").asString());
             assertEquals(512, body.path("max_tokens").asInt());
@@ -64,20 +64,43 @@ class OpenAiCompatibleChatClientTest {
     void appendsChatCompletionsPathAndSkipsJsonModeForReasoner() throws IOException {
         AtomicReference<CapturedRequest> captured = new AtomicReference<>();
         HttpServer server = start(200, """
-                {"model":"deepseek-reasoner","choices":[{"message":{"content":"OK"}}],"usage":{}}
+                {"model":"o3-mini","choices":[{"message":{"content":"OK"}}],"usage":{}}
                 """, captured);
         try {
             ChatRequest request = new ChatRequest("http://127.0.0.1:" + server.getAddress().getPort() + "/",
-                    API_KEY, "deepseek-reasoner", "s", "u", 128, 0.0, true);
+                    API_KEY, "o3-mini", "s", "u", 128, 0.0, true);
             AiChatClient.ChatResult result = client().complete(request);
             assertEquals("OK", result.content());
             assertEquals(0, result.promptTokens());
             assertTrue(captured.get().path().equals("/chat/completions"));
             JsonNode body = objectMapper.readTree(captured.get().body());
             assertNull(body.get("response_format"));
+            assertNull(body.get("thinking"));
         } finally {
             server.stop(0);
         }
+    }
+
+    @Test
+    void officialDeepSeekRequestDisablesThinkingButThirdPartyGatewaysDoNotReceiveIt() {
+        ChatRequest deepseekRequest = new ChatRequest("https://api.deepseek.com", API_KEY, "deepseek-flash",
+                "系统提示", "用户提示", 700, 0.1, true);
+        var deepseekBody = OpenAiCompatibleChatClient.buildRequestBody(deepseekRequest);
+        assertEquals("disabled", ((java.util.Map<?, ?>) deepseekBody.get("thinking")).get("type"));
+        assertEquals("json_object", ((java.util.Map<?, ?>) deepseekBody.get("response_format")).get("type"));
+        assertEquals(700, deepseekBody.get("max_tokens"));
+        assertEquals(0.1, deepseekBody.get("temperature"));
+
+        ChatRequest gatewayRequest = new ChatRequest("https://gateway.example.com/v1", API_KEY, "deepseek-flash",
+                "s", "u", 700, 0.1, true);
+        var gatewayBody = OpenAiCompatibleChatClient.buildRequestBody(gatewayRequest);
+        assertFalse(gatewayBody.containsKey("thinking"));
+
+        assertTrue(OpenAiCompatibleChatClient.isOfficialDeepSeekHost("https://api.deepseek.com/"));
+        assertTrue(OpenAiCompatibleChatClient.isOfficialDeepSeekHost("https://api.deepseek.com/v1"));
+        assertFalse(OpenAiCompatibleChatClient.isOfficialDeepSeekHost("https://api.deepseek.com.evil.example"));
+        assertFalse(OpenAiCompatibleChatClient.isOfficialDeepSeekHost("https://api.openai.com/v1"));
+        assertFalse(OpenAiCompatibleChatClient.isOfficialDeepSeekHost(null));
     }
 
     @Test
@@ -86,7 +109,7 @@ class OpenAiCompatibleChatClientTest {
                 {"error":{"message":"Authentication Fails, Your api key: %s is invalid","type":"authentication_error"}}
                 """.formatted(API_KEY), new AtomicReference<>());
         try {
-            ChatRequest request = new ChatRequest(baseUrl(server), API_KEY, "deepseek-chat", "s", "u", 16, 0.0, false);
+            ChatRequest request = new ChatRequest(baseUrl(server), API_KEY, "deepseek-flash", "s", "u", 16, 0.0, false);
             AssistantFailures.Upstream exception = assertThrows(AssistantFailures.Upstream.class,
                     () -> client().complete(request));
             assertEquals("ai_upstream_auth_failed", exception.code());
@@ -105,16 +128,16 @@ class OpenAiCompatibleChatClientTest {
         HttpServer missing = start(400, "{\"error\":{\"message\":\"Model Not Exist\"}}", new AtomicReference<>());
         try {
             AssistantFailures.Upstream rateLimited = assertThrows(AssistantFailures.Upstream.class,
-                    () -> client().complete(new ChatRequest(baseUrl(limited), API_KEY, "deepseek-chat", "s", "u", 16, 0.0, false)));
+                    () -> client().complete(new ChatRequest(baseUrl(limited), API_KEY, "deepseek-flash", "s", "u", 16, 0.0, false)));
             assertEquals("ai_upstream_rate_limited", rateLimited.code());
 
             AssistantFailures.Upstream unavailable = assertThrows(AssistantFailures.Upstream.class,
-                    () -> client().complete(new ChatRequest(baseUrl(broken), API_KEY, "deepseek-chat", "s", "u", 16, 0.0, false)));
+                    () -> client().complete(new ChatRequest(baseUrl(broken), API_KEY, "deepseek-flash", "s", "u", 16, 0.0, false)));
             assertEquals("ai_upstream_error", unavailable.code());
             assertTrue(unavailable.getMessage().contains("503"));
 
             AssistantFailures.Upstream rejected = assertThrows(AssistantFailures.Upstream.class,
-                    () -> client().complete(new ChatRequest(baseUrl(missing), API_KEY, "deepseek-chat", "s", "u", 16, 0.0, false)));
+                    () -> client().complete(new ChatRequest(baseUrl(missing), API_KEY, "deepseek-flash", "s", "u", 16, 0.0, false)));
             assertEquals("ai_upstream_error", rejected.code());
             assertTrue(rejected.getMessage().contains("Model Not Exist"));
         } finally {
@@ -129,6 +152,8 @@ class OpenAiCompatibleChatClientTest {
         HttpServer emptyChoices = start(200, "{\"choices\":[]}", new AtomicReference<>());
         HttpServer malformed = start(200, "<html>not json</html>", new AtomicReference<>());
         HttpServer blankContent = start(200, "{\"choices\":[{\"message\":{\"content\":\"   \"}}]}", new AtomicReference<>());
+        HttpServer truncated = start(200,
+                "{\"choices\":[{\"finish_reason\":\"length\",\"message\":{\"content\":\"\"}}]}", new AtomicReference<>());
         try {
             assertEquals("ai_upstream_error", assertThrows(AssistantFailures.Upstream.class,
                     () -> client().complete(new ChatRequest(baseUrl(emptyChoices), API_KEY, "m", "s", "u", 16, 0.0, false))).code());
@@ -136,10 +161,14 @@ class OpenAiCompatibleChatClientTest {
                     () -> client().complete(new ChatRequest(baseUrl(malformed), API_KEY, "m", "s", "u", 16, 0.0, false))).code());
             assertEquals("ai_upstream_error", assertThrows(AssistantFailures.Upstream.class,
                     () -> client().complete(new ChatRequest(baseUrl(blankContent), API_KEY, "m", "s", "u", 16, 0.0, false))).code());
+            AssistantFailures.Upstream cut = assertThrows(AssistantFailures.Upstream.class,
+                    () -> client().complete(new ChatRequest(baseUrl(truncated), API_KEY, "m", "s", "u", 16, 0.0, false)));
+            assertTrue(cut.getMessage().contains("长度上限"));
         } finally {
             emptyChoices.stop(0);
             malformed.stop(0);
             blankContent.stop(0);
+            truncated.stop(0);
         }
     }
 

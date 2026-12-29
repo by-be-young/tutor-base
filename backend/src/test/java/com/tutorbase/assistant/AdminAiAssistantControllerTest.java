@@ -89,7 +89,7 @@ class AdminAiAssistantControllerTest {
         mockMvc.perform(put("/api/v1/admin/ai-assistant/config")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"provider":"deepseek","baseUrl":"https://api.deepseek.com","model":"deepseek-chat","apiKey":"sk-new-key-123456","enabled":true}
+                                {"provider":"deepseek","baseUrl":"https://api.deepseek.com","model":"deepseek-flash","apiKey":"sk-new-key-123456","enabled":true}
                                 """))
                 .andExpect(status().isOk());
 
@@ -140,13 +140,13 @@ class AdminAiAssistantControllerTest {
     @Test
     void validCallsAreMappedToService() throws Exception {
         when(assistant.testConnection(ACCOUNT_ID)).thenReturn(
-                new TestResult(true, 321, "deepseek-chat", "连接成功：deepseek-chat", Instant.parse("2026-12-28T02:00:00Z")));
+                new TestResult(true, 321, "deepseek-flash", "连接成功：deepseek-flash", Instant.parse("2026-12-28T02:00:00Z")));
         when(assistant.quickSetup(eq(ACCOUNT_ID), any())).thenReturn(
                 new QuickSetupResult(configView(true),
-                        new TestResult(true, 200, "deepseek-chat", "连接成功：deepseek-chat", Instant.parse("2026-12-28T02:00:00Z"))));
+                        new TestResult(true, 200, "deepseek-flash", "连接成功：deepseek-flash", Instant.parse("2026-12-28T02:00:00Z"))));
         when(assistant.reviewQueue(ACCOUNT_ID, 9L, 5)).thenReturn(new ReviewQueueView(0, List.of()));
         when(assistant.learnerReport(ACCOUNT_ID, 9L)).thenReturn(
-                new LearnerReportResult(7L, 9L, "小明", "## 整体表现", "deepseek-chat", 10, 20, 300));
+                new LearnerReportResult(7L, 9L, "小明", "## 整体表现", "deepseek-flash", 10, 20, 300));
 
         mockMvc.perform(post("/api/v1/admin/ai-assistant/config/test"))
                 .andExpect(status().isOk())
@@ -155,7 +155,7 @@ class AdminAiAssistantControllerTest {
 
         mockMvc.perform(post("/api/v1/admin/ai-assistant/config/presets/deepseek/quick-setup")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"model\":\"deepseek-chat\",\"apiKey\":\"sk-1234567890abcdef\"}"))
+                        .content("{\"model\":\"deepseek-flash\",\"apiKey\":\"sk-1234567890abcdef\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.config.provider").value("deepseek"))
                 .andExpect(jsonPath("$.test.ok").value(true));
@@ -207,11 +207,11 @@ class AdminAiAssistantControllerTest {
     }
 
     private static ConfigView configView(boolean hasKey) {
-        return new ConfigView("deepseek", "DeepSeek", "https://api.deepseek.com", "deepseek-chat",
+        return new ConfigView("deepseek", "DeepSeek", "https://api.deepseek.com", "deepseek-flash",
                 hasKey, hasKey ? "sk-…cdef" : null, true, hasKey, null, null, null,
                 Instant.parse("2026-12-28T02:00:00Z"),
                 List.of(new AiAssistantService.PresetView("deepseek", "DeepSeek", "https://api.deepseek.com",
-                        "deepseek-chat", List.of(), "说明", "https://platform.deepseek.com/api_keys", false)),
+                        "deepseek-flash", List.of(), "说明", "https://platform.deepseek.com/api_keys", false)),
                 new Limits(20000, 10, 4096, 90, 50));
     }
 }

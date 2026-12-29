@@ -30,7 +30,7 @@ const configView = {
   provider: 'deepseek',
   providerLabel: 'DeepSeek',
   baseUrl: 'https://api.deepseek.com',
-  model: 'deepseek-chat',
+  model: 'deepseek-flash',
   hasKey: true,
   apiKeyHint: 'sk-…abcd',
   enabled: true,
@@ -46,14 +46,14 @@ test('ai assistant config: read, save with csrf, clear key, test and quick setup
     jsonResponse(200, { token: 'token-csrf' }),
     jsonResponse(200, configView),
     jsonResponse(200, { ...configView, hasKey: false }),
-    jsonResponse(200, { ok: true, latencyMs: 420, model: 'deepseek-chat', message: '连接成功' }),
+    jsonResponse(200, { ok: true, latencyMs: 420, model: 'deepseek-flash', message: '连接成功' }),
     jsonResponse(200, {
       config: configView,
-      test: { ok: true, latencyMs: 380, model: 'deepseek-reasoner', message: '连接成功' }
+      test: { ok: true, latencyMs: 380, model: 'deepseek-v4-pro', message: '连接成功' }
     }),
     jsonResponse(200, {
       config: configView,
-      test: { ok: true, latencyMs: 360, model: 'deepseek-chat', message: '连接成功' }
+      test: { ok: true, latencyMs: 360, model: 'deepseek-flash', message: '连接成功' }
     })
   ])
 
@@ -63,7 +63,7 @@ test('ai assistant config: read, save with csrf, clear key, test and quick setup
     assert.equal(mock.requests[0].url.endsWith('/admin/ai-assistant/config'), true)
     assert.equal(mock.requests[0].options.method, 'GET')
 
-    const payload = { provider: 'deepseek', baseUrl: 'https://api.deepseek.com', model: 'deepseek-chat', apiKey: 'sk-test' }
+    const payload = { provider: 'deepseek', baseUrl: 'https://api.deepseek.com', model: 'deepseek-flash', apiKey: 'sk-test' }
     await aiAssistantGateway.saveConfig(payload)
     assert.equal(mock.requests[1].url.includes('/csrf'), true)
     assert.equal(mock.requests[2].url.endsWith('/admin/ai-assistant/config'), true)
@@ -81,15 +81,15 @@ test('ai assistant config: read, save with csrf, clear key, test and quick setup
     assert.equal(mock.requests[4].url.endsWith('/admin/ai-assistant/config/test'), true)
     assert.equal(mock.requests[4].options.method, 'POST')
 
-    const quick = await aiAssistantGateway.quickSetup('deepseek', { apiKey: 'sk-test', model: 'deepseek-reasoner' })
-    assert.equal(quick.test.model, 'deepseek-reasoner')
+    const quick = await aiAssistantGateway.quickSetup('deepseek', { apiKey: 'sk-test', model: 'deepseek-v4-pro' })
+    assert.equal(quick.test.model, 'deepseek-v4-pro')
     assert.equal(mock.requests[5].url.endsWith('/admin/ai-assistant/config/presets/deepseek/quick-setup'), true)
     assert.equal(mock.requests[5].options.method, 'POST')
-    assert.equal(mock.requests[5].options.body, JSON.stringify({ apiKey: 'sk-test', model: 'deepseek-reasoner' }))
+    assert.equal(mock.requests[5].options.body, JSON.stringify({ apiKey: 'sk-test', model: 'deepseek-v4-pro' }))
 
     // 未传字段不进请求体，避免把空 API Key 覆盖到服务端
     const quickDefault = await aiAssistantGateway.quickSetup('deepseek')
-    assert.equal(quickDefault.test.model, 'deepseek-chat')
+    assert.equal(quickDefault.test.model, 'deepseek-flash')
     assert.equal(mock.requests[6].url.endsWith('/admin/ai-assistant/config/presets/deepseek/quick-setup'), true)
     assert.equal(mock.requests[6].options.body, JSON.stringify({}))
   } finally {

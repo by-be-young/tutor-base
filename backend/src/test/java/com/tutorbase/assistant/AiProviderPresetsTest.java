@@ -14,9 +14,12 @@ class AiProviderPresetsTest {
         AiProviderPresets.Preset deepseek = AiProviderPresets.find(" DeepSeek ").orElseThrow();
         assertEquals("deepseek", deepseek.key());
         assertEquals("https://api.deepseek.com", deepseek.baseUrl());
-        assertEquals("deepseek-chat", deepseek.defaultModel());
-        assertTrue(deepseek.models().stream().anyMatch(model -> model.id().equals("deepseek-chat")));
-        assertTrue(deepseek.models().stream().anyMatch(model -> model.id().equals("deepseek-reasoner")));
+        assertEquals("deepseek-flash", deepseek.defaultModel());
+        assertTrue(deepseek.models().stream().anyMatch(model -> model.id().equals("deepseek-flash")));
+        assertTrue(deepseek.models().stream().anyMatch(model -> model.id().equals("deepseek-v4-pro")));
+        // deepseek-chat / deepseek-reasoner 已于 2026-07-24 停止服务，不能再出现在预设里
+        assertTrue(deepseek.models().stream().noneMatch(model -> model.id().equals("deepseek-chat")
+                || model.id().equals("deepseek-reasoner")));
         assertNotNull(deepseek.apiKeyUrl());
     }
 

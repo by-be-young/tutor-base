@@ -46,18 +46,7 @@ final class OpenAiCompatibleChatClient implements AiChatClient {
     @Override
     public ChatResult complete(ChatRequest request) {
         String url = chatCompletionsUrl(request.baseUrl());
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("model", request.model());
-        body.put("messages", List.of(
-                Map.of("role", "system", "content", request.systemPrompt()),
-                Map.of("role", "user", "content", request.userPrompt())));
-        body.put("temperature", request.temperature());
-        body.put("max_tokens", request.maxTokens());
-        body.put("stream", false);
-        // DeepSeek reasoner 等推理模型不支持 response_format，跳过以避免 400
-        if (request.jsonMode() && !isReasoningModel(request.model())) {
-            body.put("response_format", Map.of("type", "json_object"));
-        }
+        Map<String, Object> body = buildRequestBody(request);
 
         String payload;
         try {
@@ -115,6 +104,45 @@ final class OpenAiCompatibleChatClient implements AiChatClient {
         return normalized + "/chat/completions";
     }
 
+    /** 构造 OpenAI 兼容的请求体；单独拆出便于在不发网络请求的情况下断言请求字段。 */
+    static Map<String, Object> buildRequestBody(ChatRequest request) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("model", request.model());
+        body.put("messages", List.of(
+                Map.of("role", "system", "content", request.systemPrompt()),
+                Map.of("role", "user", "content", request.userPrompt())));
+        // DeepSeek V4 系列默认开启思考模式（effort=high）：思维链会占用 max_tokens、
+        // 让 temperature 失效并显著拖慢逐题批改，本平台的 JSON 任务统一显式关闭思考模式
+        if (isOfficialDeepSeekHost(request.baseUrl())) {
+            body.put("thinking", Map.of("type", "disabled"));
+        }
+        body.put("temperature", request.temperature());
+        body.put("max_tokens", request.maxTokens());
+        body.put("stream", false);
+        // DeepSeek reasoner / o1 / o3 等推理模型不支持 response_format，跳过以避免 400
+        if (request.jsonMode() && !isReasoningModel(request.model())) {
+            body.put("response_format", Map.of("type", "json_object"));
+        }
+        return body;
+    }
+
+    /** 只有请求发往 DeepSeek 官方域名时才附带其专有参数，避免第三方网关因未知字段拒绝请求。 */
+    static boolean isOfficialDeepSeekHost(String baseUrl) {
+        if (baseUrl == null || baseUrl.isBlank()) {
+            return false;
+        }
+        try {
+            String host = URI.create(baseUrl.strip()).getHost();
+            if (host == null) {
+                return false;
+            }
+            String lower = host.toLowerCase(Locale.ROOT);
+            return lower.equals("deepseek.com") || lower.endsWith(".deepseek.com");
+        } catch (IllegalArgumentException exception) {
+            return false;
+        }
+    }
+
     private static boolean isReasoningModel(String model) {
         if (model == null) {
             return false;
@@ -138,6 +166,10 @@ final class OpenAiCompatibleChatClient implements AiChatClient {
         }
         String content = choices.get(0).path("message").path("content").asString("").strip();
         if (content.isEmpty()) {
+            if ("length".equals(choices.get(0).path("finish_reason").asString(""))) {
+                throw new AssistantFailures.Upstream("ai_upstream_error", HttpStatus.BAD_GATEWAY,
+                        "AI 输出达到长度上限被截断，请重试或换用更快的模型");
+            }
             throw new AssistantFailures.Upstream("ai_upstream_error", HttpStatus.BAD_GATEWAY,
                     "AI 服务返回了空回答，请重试或更换模型");
         }

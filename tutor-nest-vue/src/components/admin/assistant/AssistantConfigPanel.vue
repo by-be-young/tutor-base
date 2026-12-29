@@ -103,7 +103,7 @@
         <label class="field">
           <span class="field-label">模型名称</span>
           <input v-model.trim="form.model" class="input" type="text" list="ai-model-options" maxlength="120"
-            placeholder="例如 deepseek-chat" aria-label="模型名称" />
+            placeholder="例如 deepseek-flash" aria-label="模型名称" />
           <datalist id="ai-model-options">
             <option v-for="model in currentModelOptions" :key="model.id" :value="model.id">{{ model.label }}</option>
           </datalist>
@@ -217,7 +217,8 @@ const form = reactive({
 const showQuickKey = ref(false)
 const showFormKey = ref(false)
 const quickKey = ref('')
-const quickModel = ref('deepseek-chat')
+// 默认值由服务端预设的 defaultModel 决定（watch deepseekPreset），这里不写死模型名
+const quickModel = ref('')
 const quickBusy = ref(false)
 const quickTest = ref(null)
 const saving = ref(false)
