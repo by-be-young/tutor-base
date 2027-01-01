@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- NEST · 学巢 PWA 图标（any）：墨黑底 + 淡网点 + 轨道标记，全幅方形，圆角交给系统裁切 -->
+  <defs>
+    <pattern id="halftone" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="4" cy="4" r="2" fill="#fffdf6" opacity="0.07"/>
+    </pattern>
+  </defs>
+  <rect width="512" height="512" fill="#1c1a14"/>
+  <rect width="512" height="512" fill="url(#halftone)"/>
+  <g transform="translate(256 256) scale(1.08) translate(-256 -256)">
+    <circle cx="256" cy="256" r="143" fill="none" stroke="#fffdf6" stroke-width="21.3"/>
+    <ellipse cx="256" cy="256" rx="160" ry="68.3" transform="rotate(-32 256 256)" fill="none" stroke="#ffc53d" stroke-width="19.2"/>
+    <circle cx="256" cy="256" r="46.9" fill="#ed4b2a" stroke="#fffdf6" stroke-width="12.8"/>
+    <circle cx="392.5" cy="145" r="29.9" fill="#c9ef4a" stroke="#1c1a14" stroke-width="12.8"/>
+    <circle cx="113" cy="375.5" r="19.2" fill="#7cc5f0"/>
+  </g>
+</svg>

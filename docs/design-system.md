@@ -94,3 +94,19 @@
 - 交互：hover / focus / active / disabled 四态齐全；异步操作有 loading 与成功/失败反馈；危险操作有确认。
 - 代码：无新增全局 CSS；无重复 toast 实现；无 console 报错；SFC 检查通过。
 - 汇报：改了哪些文件、保留/新增了哪些功能、风险点、SFC 检查结果。
+
+## 7. 品牌图标与 PWA 资产
+
+沿用 `BrandMark` 的轨道标记（墨黑 `#1c1a14` 底 + 纸白环 + 奶油黄轨道 + 朱红核 + 黄绿/天蓝卫星点），桌面图标版本额外叠了一层 7% 透明度的印刷网点，全幅方形、不烘焙圆角，圆角交给系统裁切。
+
+| 文件 | 尺寸 | 用途 |
+| --- | --- | --- |
+| `public/icons/icon.svg` | 矢量（512 逻辑像素） | 图标源文件，任意尺寸可重渲染 |
+| `public/icons/icon-maskable.svg` | 矢量（512 逻辑像素） | maskable 源文件（`scale(0.92)`） |
+| `public/icons/icon-192.png` / `icon-512.png` | 192 / 512 | manifest `purpose: any`，桌面、启动器、任务栏 |
+| `public/icons/icon-1024.png` | 1024 | 母版留档 |
+| `public/icons/icon-maskable-192.png` / `icon-maskable-512.png` | 192 / 512 | manifest `purpose: maskable`；主体缩至 0.92，完整落在中心 80% 安全圆内 |
+| `public/icons/apple-touch-icon.png` | 180 | iOS 添加到主屏幕（`index.html` 的 `apple-touch-icon`） |
+| `public/manifest.webmanifest` | — | 应用名「NEST · 学巢」、短名「学巢」、`display: standalone`，`start_url` 与 `scope` 均为 `./`，随部署 base 自适应 |
+
+改图标时：先改 `icon.svg`，maskable 版改 `scale(0.92)` 的版本，再按上表尺寸重新导出；`index.html` 引用统一带 `%BASE_URL%` 前缀。
