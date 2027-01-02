@@ -1,241 +1,113 @@
-<!-- src/views/ArticleDetailView.vue -->
 <template>
-    <div class="reader" :class="['reader--fs-' + fontScale, { 'reader--focus': focusMode }]">
-        <!-- 顶部阅读进度 -->
-        <div class="reader-progress" aria-hidden="true">
-            <span class="reader-progress__bar" :style="{ width: progressWidth }"></span>
+    <div class="reader" :class="['reader--fs-' + fontScale,
+        { 'reader--focus': focusMode, 'reader--split': hasSidebar && layoutMode === 'both' }]">
+        <div v-if="isPreviewMode" class="reader-preview-nav">
+            <button @click="closePreview"><i class="fas fa-arrow-left"></i> 返回课件</button>
+            <button @click="openPreviewEditor"><i class="fas fa-pen"></i> 编辑这篇</button>
+            <button @click="printArticle" :disabled="printBusy"><i class="fas fa-file-pdf"></i> 导出 PDF</button>
         </div>
 
         <div class="reader-shell">
-            <!-- 文章信息 / 阅读进度 -->
-            <header class="reader-hero panel panel--glow">
-                <div class="reader-hero__halftone" aria-hidden="true"></div>
-                <div class="reader-hero__top">
-                    <span v-if="isPreviewMode" class="reader-preview-nav">
-                        <button type="button" class="reader-preview-back" @click="closePreview">
-                            <i class="fas fa-arrow-left"></i><span>返回课件</span>
-                        </button>
-                        <button type="button" class="reader-preview-back" @click="openPreviewEditor">
-                            <i class="fas fa-pen"></i><span>编辑这篇</span>
-                        </button>
-                        <button type="button" class="reader-preview-back" @click="printArticle">
-                            <i class="fas fa-file-pdf"></i><span>导出 PDF</span>
-                        </button>
-                    </span>
-                    <span v-else class="eyebrow">NEST / 学巢阅读</span>
-                    <span class="chip reader-mode" :class="modeChipClass">
-                        <i class="fas" :class="modeIcon"></i>{{ modeLabel }}
-                    </span>
-                </div>
-                <h1 class="reader-title">{{ blogTitle }}</h1>
-                <div class="reader-meta">
-                    <span v-if="subjectMeta.label" class="chip" :class="'chip--' + subjectMeta.tone">
-                        <i class="fas" :class="subjectMeta.icon"></i>{{ subjectMeta.label }}
-                    </span>
-                    <span v-if="dateLabel" class="chip">
-                        <i class="far fa-calendar"></i>{{ dateLabel }}
-                    </span>
-                    <span v-if="questionCount" class="chip chip--violet">
-                        <i class="fas fa-list-ol"></i>{{ questionCount }} 道题
-                    </span>
-                    <span v-if="isPreviewMode && previewNote" class="chip chip--amber">
-                        <i class="fas fa-circle-info"></i>{{ previewNote }}
-                    </span>
-                    <span v-if="currentMode === 'study' && questionCount" class="chip chip--lime">
-                        <i class="fas fa-book-medical"></i>错题可归档
-                    </span>
-                </div>
-                <div class="reader-meter">
-                    <div class="progress">
-                        <span class="progress__bar" :style="{ width: progressWidth }"></span>
+            <article class="reader-sheet" ref="sheet">
+                <header class="reader-cover">
+                    <div class="cover-copy">
+                        <div class="cover-meta">
+                            <router-link v-if="currentMode === 'study' && subject" :to="{ path: '/category', query: { subject } }"
+                                :aria-label="'返回' + subject + '目录'">
+                                <i class="fas fa-arrow-left"></i>{{ subject }}
+                            </router-link>
+                            <span v-else-if="subject">{{ subject }}</span>
+                            <span class="reader-mode"><i class="fas" :class="modeIcon"></i>{{ modeLabel }}</span>
+                        </div>
+                        <h1 class="reader-title">{{ blogTitle }}</h1>
+                        <div class="cover-meta cover-stats">
+                            <span v-if="tocData.length"><i class="fas fa-layer-group"></i>{{ tocData.length }} 个章节</span>
+                            <span v-if="questionCount"><i class="fas fa-pen-to-square"></i>{{ questionCount }} 道题</span>
+                            <span v-if="dateLabel"><i class="far fa-calendar"></i>{{ dateLabel }}</span>
+                            <span v-if="previewNote">{{ previewNote }}</span>
+                        </div>
                     </div>
-                    <span class="reader-meter__label mono">已读 {{ progressPercent }}%</span>
-                </div>
-            </header>
+                    <ReaderArtwork class="cover-art" />
+                </header>
 
-            <!-- 阅读工具条：字号 / 专注 / 目录 / 答题卡 / 布局 -->
-            <div class="reader-tools" role="toolbar" aria-label="阅读工具">
-                <select class="reader-size-select" aria-label="正文字号" :value="fontScale"
-                    @change="setFontScale($event.target.value)">
-                    <option v-for="option in FONT_SCALE_OPTIONS" :key="option.value" :value="option.value">
-                        {{ option.label }}号
-                    </option>
-                </select>
-                <div class="seg reader-fontsize" role="group" aria-label="正文字号">
-                    <button v-for="option in FONT_SCALE_OPTIONS" :key="option.value" type="button"
-                        class="seg__btn reader-fontsize__btn" :class="{ 'is-active': fontScale === option.value }"
-                        :aria-pressed="fontScale === option.value" :title="option.title"
-                        @click="setFontScale(option.value)">
-                        {{ option.label }}
+                <div class="reader-tools" ref="tools" role="group" aria-label="阅读工具">
+                    <button v-if="tocData.length" aria-label="目录" aria-haspopup="dialog" title="课件目录"
+                        @click="navigation.open()">
+                        <i class="fas fa-list-ul"></i><span>目录</span>
                     </button>
+                    <div v-if="hasSidebar" class="layout-options" role="group" aria-label="课件布局">
+                        <button v-for="option in layoutOptions" :key="option.id" :title="option.title"
+                            :aria-pressed="layoutMode === option.id" @click="setLayout(option.id)">
+                            <i aria-hidden="true" class="fas" :class="option.icon"></i>{{ option.label }}
+                        </button>
+                    </div>
+                    <label v-if="hasSidebar" class="compact-select compact-layout" title="课件布局">
+                        <i class="fas fa-columns"></i>
+                        <select aria-label="课件布局" :value="layoutMode" @change="setLayout($event.target.value)">
+                            <option v-for="option in layoutOptions" :key="option.id" :value="option.id">
+                                {{ option.id === 'both' ? '全部' : option.label }}
+                            </option>
+                        </select>
+                    </label>
+                    <div class="tool-space"></div>
+                    <label class="compact-select" title="正文字号">
+                        <i class="fas fa-text-height"></i>
+                        <select aria-label="正文字号" :value="fontScale" @change="setFontScale($event.target.value)">
+                            <option v-for="option in FONT_SCALE_OPTIONS" :key="option.value" :value="option.value">
+                                {{ option.label }}号
+                            </option>
+                        </select>
+                    </label>
+                    <button :aria-pressed="focusMode" :title="focusMode ? '退出专注' : '专注阅读'"
+                        aria-label="专注阅读" @click="toggleFocusMode">
+                        <i class="fas" :class="focusMode ? 'fa-compress' : 'fa-expand'"></i>
+                        <span class="tool-detail">{{ focusMode ? '退出专注' : '专注' }}</span>
+                    </button>
+                    <button :disabled="printBusy || !renderedContent" title="导出 PDF" aria-label="导出 PDF" @click="printArticle">
+                        <i class="fas" :class="printBusy ? 'fa-circle-notch fa-spin' : 'fa-file-pdf'"></i>
+                        <span class="tool-detail">{{ printBusy ? '生成中' : 'PDF' }}</span>
+                    </button>
+                    <button v-if="answerSheet.length" class="answer-trigger" aria-label="答题卡" aria-haspopup="dialog"
+                        :title="'答题卡 · 已提交 ' + submittedCount + '/' + answerSheet.length" @click="navigation.open(true)">
+                        <i class="fas fa-table-cells"></i><span>答题卡</span>
+                        <span class="answer-count">{{ submittedCount }}/{{ answerSheet.length }}</span>
+                    </button>
+                    <button v-if="showSubmit" class="quick-submit" :disabled="isSubmitting" @click="submitAnswers"
+                        :aria-label="currentMode === 'answer' ? '保存标准答案' : '提交答案'">
+                        <i class="fas" :class="currentMode === 'answer' ? 'fa-save' : 'fa-paper-plane'"></i>
+                        <span>{{ currentMode === 'answer' ? '保存标准答案' : '提交答案' }}</span>
+                    </button>
+                    <div class="reader-progress" role="progressbar" aria-label="阅读进度"
+                        :aria-valuenow="progressPercent" :style="{ width: progressPercent + '%' }"></div>
                 </div>
 
-                <span class="reader-tools__divider" aria-hidden="true"></span>
-
-                <button type="button" class="reader-tool" :class="{ 'is-active': focusMode }" :aria-pressed="focusMode"
-                    title="专注模式：收起装饰与侧栏，专注正文" @click="toggleFocusMode">
-                    <i class="fas" :class="focusMode ? 'fa-compress' : 'fa-expand'"></i>
-                    <span>专注</span>
-                </button>
-                <button v-if="showTocFab" type="button" class="reader-tool" :class="{ 'is-active': tocActive }"
-                    :aria-expanded="tocActive" title="目录" @click="toggleToc">
-                    <i class="fas fa-list"></i>
-                    <span>目录</span>
-                </button>
-                <button v-if="showAnswerSheetFab" type="button" class="reader-tool"
-                    :class="{ 'is-active': answerSheetActive }" :aria-expanded="answerSheetActive" title="答题卡"
-                    @click="toggleAnswerSheet">
-                    <i class="fas fa-th"></i>
-                    <span>答题卡</span>
-                </button>
-                <button v-if="hasSidebar" type="button" class="reader-tool" :title="layoutToggleTitle"
-                    @click="cycleLayoutMode">
-                    <i class="fas" :class="layoutToggleIcon"></i>
-                    <span>布局</span>
-                </button>
-                <button type="button" class="reader-tool reader-tool--pdf"
-                    :class="{ 'is-busy': printBusy }" :disabled="printBusy"
-                    title="导出 PDF：桌面端打开打印，手机端生成文件" aria-label="导出 PDF"
-                    @click="printArticle">
-                    <i class="fas" :class="printBusy ? 'fa-circle-notch fa-spin' : 'fa-file-pdf'"></i>
-                    <span>{{ printBusy ? '生成中' : 'PDF' }}</span>
-                </button>
-
-                <span v-if="submittedCount > 0" class="reader-tools__hint mono">{{ submittedCount }} 题已提交</span>
-
-                <button type="button" class="reader-tool reader-tool--end" title="回到顶部" aria-label="回到顶部"
-                    @click="scrollToTop">
-                    <i class="fas fa-arrow-up"></i>
-                </button>
-            </div>
-
-            <!-- 正文：纸白卡片 + 墨线硬阴影 -->
-            <main class="reader-sheet">
-                <div v-if="!renderedContent" class="reader-loading">
-                    <span class="spinner"></span>
-                    <span>正在展开讲义…</span>
+                <ReferenceControls v-if="currentMode === 'review' && questionCount"
+                    class="reader-references" @change="setReferences" />
+                <div v-if="!renderedContent" class="reader-loading" role="status">
+                    <span class="spinner"></span>正在展开讲义…
                 </div>
                 <div class="detail-layout-wrapper" :class="['layout-' + layoutMode, { 'has-sidebar-content': hasSidebar }]">
                     <div class="detail-body" ref="detailBodyRef" v-html="renderedContent"></div>
                 </div>
-            </main>
+                <div v-if="showSubmit" class="reader-submit">
+                    <button class="btn btn--primary" :disabled="isSubmitting" @click="submitAnswers">
+                        <i class="fas" :class="currentMode === 'answer' ? 'fa-save' : 'fa-paper-plane'"></i>
+                        {{ currentMode === 'answer' ? '保存标准答案' : '提交答案' }}
+                    </button>
+                </div>
+                <button v-show="showBackToTop" class="reader-up" title="回到顶部" aria-label="回到顶部" @click="scrollToTop">
+                    <i class="fas fa-arrow-up"></i>
+                </button>
+            </article>
+            <ReaderNavigation v-if="tocData.length || answerSheet.length" ref="navigation"
+                :chapters="tocData" :active="activeHeading" :progress="progressPercent"
+                :answers="answerSheet" :submitted="submittedCount" :busy="isSubmitting"
+                @heading="scrollToHeading" @question="scrollToQuestion" @submit="submitAnswers" />
         </div>
 
-        <!-- 老师批注：临时笔 / 常驻笔（首次识别到触控笔操作后才显示） -->
         <AnnotationDock v-if="showAnnotationDock" :mode="annotationPenMode" :can-undo="annotationCanUndo"
             :can-clear="annotationCanClear" @select-mode="setAnnotationPenMode" @undo="undoAnnotation"
             @clear="clearAnnotation" />
-
-        <!-- 悬浮提交按钮 -->
-        <div v-if="showFab" class="fab-container" :class="{ 'fab-container--single': questionCount === 1 }">
-            <button class="fab-btn" :class="fabStatusClass" :disabled="isSubmitting"
-                :aria-label="currentMode === 'answer' ? '保存标准答案' : '提交答案'" @click="handleFabClick"
-                v-html="fabButtonHtml"></button>
-        </div>
-
-        <!-- 桌面端右侧悬浮快捷组（移动端收纳进工具条） -->
-        <div class="fab-right-group">
-            <button v-if="hasSidebar" type="button" class="layout-toggle-fab" :title="layoutToggleTitle"
-                :aria-label="layoutToggleTitle" @click="cycleLayoutMode">
-                <i class="fas" :class="layoutToggleIcon"></i>
-            </button>
-            <button v-if="showAnswerSheetFab" type="button" class="answer-sheet-fab" title="答题卡" aria-label="答题卡"
-                @click="toggleAnswerSheet">
-                <i class="fas fa-th"></i>
-            </button>
-            <button v-if="showTocFab" type="button" class="toc-fab" title="目录" aria-label="目录" @click="toggleToc">
-                <i class="fas fa-list"></i>
-            </button>
-        </div>
-
-        <!-- 答题卡侧栏 -->
-        <div v-if="answerSheetVisible" class="answer-sheet-overlay"
-            :class="{ 'overlay-active': answerSheetActive }" @click.self="closeAnswerSheet">
-            <aside class="answer-sheet-sidebar" :class="{ 'sidebar-open': answerSheetActive }" @click.stop role="dialog"
-                aria-modal="true" aria-label="答题卡">
-                <div class="answer-sheet-header">
-                    <div class="answer-sheet-heading">
-                        <span class="answer-sheet-title">答题卡</span>
-                        <span class="answer-sheet-sub mono">{{ questionCount }} 题 · 已提交 {{ submittedCount }}</span>
-                    </div>
-                    <button type="button" class="answer-sheet-close-btn" aria-label="关闭答题卡"
-                        @click="closeAnswerSheet">
-                        <i class="fas fa-times"></i>
-                    </button>
-                </div>
-
-                <div class="answer-sheet-legend">
-                    <span class="legend-item"><i class="legend-dot is-unsubmitted"></i>未提交</span>
-                    <span class="legend-item"><i class="legend-dot is-pending"></i>待批阅</span>
-                    <span class="legend-item"><i class="legend-dot is-correct"></i>正确</span>
-                    <span class="legend-item"><i class="legend-dot is-wrong"></i>错误</span>
-                </div>
-
-                <div class="answer-sheet-body">
-                    <div v-for="(section, sIdx) in answerSheetSections" :key="sIdx" class="answer-sheet-section">
-                        <div class="answer-sheet-section-title">{{ section.h1Title }}</div>
-                        <div class="answer-sheet-grid">
-                            <button v-for="q in section.questions" :key="q.questionId" type="button"
-                                class="answer-sheet-cell" :class="'cell-' + q.status"
-                                :title="`第${q.localIndex}题: ${q.statusLabel}`"
-                                :aria-label="`第${q.localIndex}题，${q.statusLabel}，跳转到该章节`"
-                                @click="scrollToQuestion(q.questionId, section.headingId)">
-                                {{ q.localIndex }}
-                            </button>
-                        </div>
-                    </div>
-                    <div v-if="answerSheetSections.length === 0" class="answer-sheet-empty">
-                        暂无题目
-                    </div>
-                </div>
-
-                <div class="answer-sheet-foot">
-                    <button type="button" class="btn btn--primary btn--block" @click="closeAnswerSheet">
-                        <i class="fas fa-pen"></i>继续作答
-                    </button>
-                </div>
-            </aside>
-        </div>
-
-        <!-- 目录侧栏 -->
-        <div v-if="tocVisible" class="answer-sheet-overlay" :class="{ 'overlay-active': tocActive }"
-            @click.self="closeToc">
-            <aside class="answer-sheet-sidebar toc-sidebar" :class="{ 'sidebar-open': tocActive }" @click.stop
-                role="dialog" aria-modal="true" aria-label="目录">
-                <div class="answer-sheet-header">
-                    <div class="answer-sheet-heading">
-                        <span class="answer-sheet-title">目录</span>
-                        <span class="answer-sheet-sub mono">{{ tocData.length }} 个章节</span>
-                    </div>
-                    <button type="button" class="answer-sheet-close-btn" aria-label="关闭目录" @click="closeToc">
-                        <i class="fas fa-times"></i>
-                    </button>
-                </div>
-
-                <div class="toc-body">
-                    <div v-for="(h1, idx) in tocData" :key="h1.id" class="toc-h1-item">
-                        <div class="toc-h1-title" :class="{ 'is-open': expandedTocH1 === idx }"
-                            @click="toggleTocH1(idx)">
-                            <button type="button" class="toc-toggle" :aria-expanded="expandedTocH1 === idx"
-                                :aria-label="`展开或收起 ${h1.text}`" @click.stop="toggleTocH1(idx)">
-                                <i class="fas toc-arrow"
-                                    :class="expandedTocH1 === idx ? 'fa-chevron-down' : 'fa-chevron-right'"></i>
-                            </button>
-                            <span class="toc-text" @click.stop="scrollToHeading(h1.id)">{{ h1.text }}</span>
-                        </div>
-                        <div v-if="expandedTocH1 === idx && h1.children.length" class="toc-h2-list">
-                            <button v-for="h2 in h1.children" :key="h2.id" type="button" class="toc-h2-item"
-                                @click="scrollToHeading(h2.id)">
-                                {{ h2.text }}
-                            </button>
-                        </div>
-                    </div>
-                    <div v-if="tocData.length === 0" class="answer-sheet-empty">
-                        暂无目录
-                    </div>
-                </div>
-            </aside>
-        </div>
 
         <!-- PDF 导出专用版面：屏幕外渲染，不参与阅读交互 -->
         <div class="pdf-export-stage" aria-hidden="true">
@@ -246,8 +118,9 @@
         </div>
 
         <!-- PDF 导出结果：移动端生成文件后由用户点击保存 -->
-        <div v-if="pdfExport" ref="pdfModalRef" class="pdf-modal-overlay" @click.self="closePdfExport">
-            <div class="pdf-modal" role="dialog" aria-modal="true" aria-label="PDF 已生成">
+        <dialog v-if="pdfExport" ref="pdfModalRef" class="pdf-modal-overlay" aria-label="PDF 已生成"
+            @click.self="closePdfExport" @cancel.prevent="closePdfExport">
+            <div class="pdf-modal">
                 <div class="pdf-modal__head">
                     <span class="pdf-modal__icon" aria-hidden="true"><i class="fas fa-file-pdf"></i></span>
                     <div class="pdf-modal__heading">
@@ -263,7 +136,7 @@
                     <span>{{ pdfExport.filename }}</span>
                 </div>
                 <p class="pdf-modal__hint">
-                    手机浏览器不会弹出打印窗口，这里直接生成 PDF 文件。若点击后没有开始下载，可长按按钮选择「保存链接」。
+                    点击下方按钮下载课件。如果下载没有开始，可以长按按钮选择「保存链接」。
                 </p>
                 <div class="pdf-modal__actions">
                     <a data-pdf-save class="btn btn--primary btn--block" :href="pdfExport.url"
@@ -273,7 +146,7 @@
                     <button type="button" class="btn btn--ghost btn--block" @click="closePdfExport">关闭</button>
                 </div>
             </div>
-        </div>
+        </dialog>
     </div>
 </template>
 
@@ -286,6 +159,12 @@ import { useWrongQuestionsStore } from '@/stores/wrongQuestionsStore'
 import { useKatex } from '@/composables/useKatex'
 import { useImageEmbed } from '@/composables/useImageEmbed'
 import { useCoursewareAnnotation } from '@/composables/useDrawing'
+import ReferenceControls from '@/components/admin/ReferenceControls.vue'
+import { setupReaderPaging } from '@/utils/readerPaging'
+import { prepareReaderQuestions } from '@/utils/readerChoices'
+import { arrangeReaderCards } from '@/utils/readerCards'
+import ReaderArtwork from '@/components/articles/ReaderArtwork.vue'
+import ReaderNavigation from '@/components/articles/ReaderNavigation.vue'
 import AnnotationDock from '@/components/articles/AnnotationDock.vue'
 import { learningGateway } from '@/gateways/learningGateway'
 import { backendClient } from '@/gateways/backendClient'
@@ -326,33 +205,27 @@ const pdfExport = ref(null)
 let pdfExportUrl = ''
 const blogTitle = ref('加载中...')
 const renderedContent = ref('')
-const currentMode = ref('study') // study, review, answer
+const currentMode = ref('study') // study, review, answer, preview
 const isSubmitting = ref(false)
-const fabStatusClass = ref('')
-const contentVersion = ref(0)
 const layoutMode = ref('both') // both, left, right
 const hasSidebar = ref(false)
 
 // 题目相关状态
-const questionCount = ref(0)
-const questionIdList = ref([])
+const questionOrder = ref(new Map())
+const questionCount = computed(() => questionOrder.value.size)
 const answerKeyMap = ref(new Map())
 const submissionMap = ref(new Map())
 const slotNodes = ref(new Map())
 const statusNodes = ref(new Map())
 let loadedStudyState = null
 
-// 答题卡状态
-const answerSheetVisible = ref(false)
-const answerSheetActive = ref(false)
-const h1QuestionSections = ref([])
-
-// 目录状态
-const tocVisible = ref(false)
-const tocActive = ref(false)
+const sheet = ref(null)
+const tools = ref(null)
+const navigation = ref(null)
 const tocData = ref([])
-const expandedTocH1 = ref(null)
-
+const activeHeading = ref('')
+let headings = []
+let paging = null
 // ========== 阅读体验（纯展示状态，不影响业务数据） ==========
 const FONT_SCALE_KEY = 'nest-reader-font-scale'
 const FONT_SCALE_OPTIONS = [
@@ -363,6 +236,7 @@ const FONT_SCALE_OPTIONS = [
 const fontScale = ref(readStoredFontScale())
 const focusMode = ref(false)
 const readingProgress = ref(0)
+const showBackToTop = ref(false)
 let progressFrame = 0
 
 function readStoredFontScale() {
@@ -393,9 +267,27 @@ function scrollToTop() {
 }
 
 function updateReadingProgress() {
-    const max = document.documentElement.scrollHeight - window.innerHeight
-    const ratio = max > 0 ? window.scrollY / max : 0
-    readingProgress.value = Math.min(100, Math.max(0, ratio * 100))
+    if (!sheet.value) return
+    showBackToTop.value = window.scrollY > window.innerHeight / 2
+    const page = paging?.mobileProgress()
+    if (page) {
+        activeHeading.value = page.heading
+        readingProgress.value = page.progress
+        return
+    }
+    const bottom = sheet.value.getBoundingClientRect().bottom + window.scrollY
+    const range = bottom - window.innerHeight
+    readingProgress.value = range > 0 ? Math.min(100, Math.max(0, window.scrollY / range * 100)) : 100
+
+    const cutoff = getStickyChromeOffset() + 32
+    let current = ''
+    for (const el of headings) {
+        if (!el.getClientRects().length) continue
+        if (current && el.getBoundingClientRect().top > cutoff && range > window.scrollY + 1) break
+        current = el.id
+        if (range <= 0) break
+    }
+    activeHeading.value = current
 }
 
 function handleReaderScroll() {
@@ -407,10 +299,9 @@ function handleReaderScroll() {
 }
 
 function handleReaderKeydown(event) {
-    if (event.key !== 'Escape') return
-    if (pdfExport.value) closePdfExport()
-    if (answerSheetVisible.value) closeAnswerSheet()
-    if (tocVisible.value) closeToc()
+    if (document.querySelector('dialog[open], [aria-modal="true"]')) return
+    if (event.key === 'Escape') focusMode.value = false
+    else if (paging && layoutMode.value !== 'left') paging.keydown(event, getStickyChromeOffset())
 }
 
 // ========== 计算属性 ==========
@@ -451,18 +342,7 @@ function openPreviewEditor() {
     })
 }
 
-const showFab = computed(() => {
-    return slotNodes.value.size > 0 && ['study', 'answer'].includes(currentMode.value)
-})
-
-const fabButtonHtml = computed(() => {
-    if (currentMode.value === 'study') {
-        return '<i class="fas fa-paper-plane"></i> 提交'
-    } else if (currentMode.value === 'answer') {
-        return '<i class="fas fa-save"></i> 保存'
-    }
-    return ''
-})
+const showSubmit = computed(() => slotNodes.value.size > 0 && ['study', 'answer'].includes(currentMode.value))
 
 const studentId = computed(() => {
     if (currentMode.value === 'study') {
@@ -481,47 +361,19 @@ const studentId = computed(() => {
     return null
 })
 
-const showAnswerSheetFab = computed(() => {
-    return currentMode.value === 'study' && h1QuestionSections.value.length > 0
+const answerSheet = computed(() => {
+    if (currentMode.value !== 'study') return []
+    return [...questionOrder.value].filter(([id]) => slotNodes.value.has(id)).map(([questionId, index]) => {
+        const { status, text } = buildStatusPill(submissionMap.value.get(questionId))
+        return { questionId, index, status, statusLabel: text }
+    })
 })
 
-const answerSheetSections = computed(() => {
-    return h1QuestionSections.value.map(section => ({
-        ...section,
-        questions: section.questions.map(q => {
-            const submission = submissionMap.value.get(q.questionId)
-            let status, statusLabel
-            if (!submission) {
-                status = 'unsubmitted'
-                statusLabel = '未提交'
-            } else if (submission.review_status !== 'reviewed') {
-                status = 'pending'
-                statusLabel = '待批阅'
-            } else {
-                status = submission.review_result || 'unsubmitted'
-                const labels = { correct: '正确', partial: '半对', wrong: '错误' }
-                statusLabel = labels[status] || '已批阅'
-            }
-            return { ...q, status, statusLabel }
-        })
-    }))
-})
-
-const showTocFab = computed(() => {
-    return tocData.value.length > 0
-})
-
-const layoutToggleIcon = computed(() => {
-    if (layoutMode.value === 'both') return 'fa-columns'
-    if (layoutMode.value === 'left') return 'fa-file-lines'
-    return 'fa-pencil'
-})
-
-const layoutToggleTitle = computed(() => {
-    if (layoutMode.value === 'both') return '点击切换为仅显示正文'
-    if (layoutMode.value === 'left') return '点击切换为仅显示答题区'
-    return '点击切换为双栏显示'
-})
+const layoutOptions = [
+    { id: 'both', icon: 'fa-columns', label: '双栏', title: '同时显示正文和答题区' },
+    { id: 'left', icon: 'fa-align-left', label: '正文', title: '仅显示正文' },
+    { id: 'right', icon: 'fa-pen', label: '答题区', title: '仅显示答题区' }
+]
 
 // ========== 阅读页展示信息 ==========
 const modeLabel = computed(() => {
@@ -538,20 +390,7 @@ const modeIcon = computed(() => {
     return 'fa-book-open'
 })
 
-const modeChipClass = computed(() => {
-    if (currentMode.value === 'preview') return 'chip--lime'
-    if (currentMode.value === 'review') return 'chip--amber'
-    if (currentMode.value === 'answer') return 'chip--violet'
-    return 'chip--cyan'
-})
-
-const subjectMeta = computed(() => {
-    const series = activeArticle.value?.series || ''
-    if (series.includes('高中化学')) return { label: series, tone: 'cyan', icon: 'fa-flask' }
-    if (series.includes('初中英语')) return { label: series, tone: 'amber', icon: 'fa-language' }
-    if (series.includes('高中英语')) return { label: series, tone: 'violet', icon: 'fa-language' }
-    return { label: series, tone: 'violet', icon: 'fa-book' }
-})
+const subject = computed(() => activeArticle.value?.series || '')
 
 const dateLabel = computed(() => {
     const date = activeArticle.value?.date || ''
@@ -560,20 +399,9 @@ const dateLabel = computed(() => {
 
 const progressPercent = computed(() => Math.round(readingProgress.value))
 
-const progressWidth = computed(() => `${readingProgress.value.toFixed(2)}%`)
-
-const submittedCount = computed(() => submissionMap.value.size)
+const submittedCount = computed(() => answerSheet.value.filter(q => q.status !== 'unsubmitted').length)
 
 // ========== 工具函数 ==========
-function escapeHtml(text) {
-    return String(text ?? '')
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;')
-}
-
 function escapeUnderscoresInMath(markdown) {
     return markdown.replace(/(\$\$[^$]*\$\$|\$[^$]*\$)/g, (match) => {
         return match.replace(/_/g, '\\_')
@@ -675,10 +503,7 @@ function injectQuestionSlots(markdown) {
     //   题干标记 → 样式化题号标签（显示顺序号，如「第 1 题」「第 1-3 题」，与实际 id 无关）
     let autoCounter = 1
     const usedIndices = new Set()
-    const questionIds = []
     const idOrderMap = new Map()      // questionId → 显示顺序号（从 1 按出现顺序递增）
-    let slotCount = 0
-    let orderCounter = 0
 
     const processed = groupedMarkdown
         .replace(ANSWER_TOKEN, (_, numericId) => {
@@ -692,10 +517,7 @@ function injectQuestionSlots(markdown) {
                 usedIndices.add(autoCounter)
                 autoCounter++
             }
-            slotCount++
-            orderCounter++
-            questionIds.push(questionId)
-            idOrderMap.set(questionId, orderCounter)
+            idOrderMap.set(questionId, idOrderMap.size + 1)
             return `<div class="question-slot" data-question-id="${questionId}"></div>`
         })
         .replace(STEM_TOKEN, (_, n, m2) => {
@@ -703,13 +525,13 @@ function injectQuestionSlots(markdown) {
             const om = m2 ? idOrderMap.get(String(m2)) : undefined
             const start = on ?? Number(n)
             const end = m2 ? (om ?? Number(m2)) : null
-            return `<span class="stem-label">第 ${start}${end !== null ? '-' + end : ''} 题</span>`
+            return `<span class="stem-label" data-stem-id="${n}" data-stem-end="${m2 || n}">第 ${start}${end !== null ? '-' + end : ''} 题</span>`
         })
 
     // 题干映射与错题本 / 错题训练共用同一套解析规则（含旧课件的紧邻题目回退）
     questionTextMap.value = buildQuestionTextMap(markdown)
 
-    return { markdown: processed, questionCount: slotCount, questionIdList: questionIds }
+    return { markdown: processed, order: idOrderMap }
 }
 
 // ========== 双栏布局解析 ==========
@@ -764,11 +586,12 @@ function parseMarkdownWithSidebar(markdown) {
 }
 
 // 以每个h1 section为单位的双栏渲染（保持左右列一一对应）
-function renderMarkdownWithSidebar(markdown) {
-    const sections = parseMarkdownWithSidebar(markdown)
+function renderMarkdownWithSidebar(markdown, sections) {
     if (sections.length === 0) return renderMarkdown(markdown)
 
-    let html = ''
+    // 保留第一个章节之前的导读和题目。
+    const firstHeading = markdown.search(/^[ \t]*# /m)
+    let html = renderMarkdown(markdown.slice(0, firstHeading))
     sections.forEach(section => {
         const mainMd = section.mainContent.join('\n').trim()
         const sidebarMd = section.sidebarContent.join('\n').trim()
@@ -844,10 +667,12 @@ async function loadQuestionSubmissions(blogId, studentId) {
 
 // ========== 题目卡片渲染 ==========
 function buildStatusPill(submission) {
-    if (!submission) return { text: '未提交', cls: 'is-waiting' }
-    if (submission.review_status !== 'reviewed') return { text: '待批阅', cls: 'is-pending' }
-    const map = { correct: '正确', partial: '半对', wrong: '错误' }
-    return { text: map[submission.review_result] || '已批阅', cls: `is-${submission.review_result || 'reviewed'}` }
+    let status = 'unsubmitted'
+    if (submission) {
+        status = submission.review_status === 'reviewed' ? submission.review_result || 'reviewed' : 'pending'
+    }
+    const labels = { unsubmitted: '未提交', pending: '待批阅', reviewed: '已批阅', correct: '正确', partial: '半对', wrong: '错误' }
+    return { status, text: labels[status], cls: 'is-' + status }
 }
 
 function createPill(text, className = '') {
@@ -868,84 +693,64 @@ function renderStudySlot(questionId, index) {
     wrapper.dataset.questionId = questionId
     wrapper.id = questionAnchorId(questionId)
 
-    const textarea = document.createElement('textarea')
-    textarea.className = 'question-textarea question-textarea-study'
-    textarea.rows = 2
-    textarea.placeholder = isPreview ? '学员在这里作答（预览不可编辑）' : '在这里填写答案'
-
     const submission = submissionMap.value.get(questionId)
-    const answerKey = answerKeyMap.value.get(questionId)
     const isReviewed = submission?.review_status === 'reviewed'
-    const originalAnswer = submission?.answer_text || ''
-
-    if (submission) {
-        textarea.value = originalAnswer
-        if (isReviewed) {
-            textarea.readOnly = true
-            textarea.classList.add('is-locked')
-        }
-    }
-    if (isPreview) {
-        // 预览：保留学员端卡片外观，但不允许输入，也不提供错题本等学员专属动作
-        textarea.readOnly = true
-    }
-
-    // 题号角标（左上角，显示顺序号，与实际 id 无关）
-    const numberBadge = createPill(`第 ${index} 题`, 'is-number')
-    wrapper.appendChild(numberBadge)
-
-    // 状态角标（左上角绝对定位）
     const { text, cls } = buildStatusPill(submission)
     const badge = createPill(text, cls)
-    wrapper.appendChild(badge)
     statusNodes.value.set(questionId, badge)
 
-    wrapper.appendChild(textarea)
+    const head = document.createElement('span')
+    head.className = 'study-heading'
+    head.append(createPill('第 ' + index + ' 题', 'is-number'), badge)
 
-    // 卡片操作栏：加入错题本（总是显示）+ 查看答案（仅已批阅）；预览模式不显示
-    const footer = document.createElement('div')
-    footer.className = 'question-card-footer'
+    const field = document.createElement('textarea')
+    field.className = 'question-textarea question-textarea-study'
+    field.rows = 2
+    field.setAttribute('aria-label', '第 ' + index + ' 题作答')
+    field.placeholder = isPreview ? '学员在这里作答（预览不可编辑）' : '在这里填写答案'
+    field.value = submission?.answer_text || ''
+    field.readOnly = isPreview || isReviewed
+    field.classList.toggle('is-locked', isReviewed)
+    wrapper.append(head, field)
+    const node = { wrapper, field, head, status: badge, mode: 'study' }
 
-    // 加入错题本按钮
     if (!isPreview) {
         const wrongBtn = document.createElement('button')
         wrongBtn.type = 'button'
-        wrongBtn.className = 'question-action-btn'
-        wrongBtn.innerHTML = '<i class="fas fa-book-medical"></i><span>加入错题本</span>'
-        wrongBtn.addEventListener('click', function (e) {
-            e.preventDefault()
-            handleAddToWrongBook(questionId, this)
-        })
-        footer.appendChild(wrongBtn)
-    }
+        wrongBtn.className = 'question-action-btn wrong-book-action'
+        wrongBtn.innerHTML = '<i aria-hidden="true" class="fas fa-book-medical"></i><span>加入错题本</span>'
+        wrongBtn.addEventListener('click', () => handleAddToWrongBook(questionId, wrongBtn))
+        head.append(wrongBtn)
+        node.wrongBtn = wrongBtn
 
-    if (isReviewed && !isPreview) {
+        // 参考答案独立展示，避免改写学生作答或错题本收录的内容。
+        const reference = document.createElement('span')
+        reference.className = 'question-reference-wrapper'
+        reference.hidden = true
         const actionBtn = document.createElement('button')
         actionBtn.type = 'button'
         actionBtn.className = 'question-action-btn'
-        let showingAnswer = false
-        actionBtn.innerHTML = '<i class="fas fa-eye"></i><span>查看答案</span>'
-        actionBtn.addEventListener('click', function (e) {
-            e.preventDefault()
-            if (!showingAnswer) {
-                textarea.value = answerKey?.answer_text || '（未设置标准答案）'
-                textarea.classList.add('is-showing-answer')
-                showingAnswer = true
-                this.innerHTML = '<i class="fas fa-undo"></i><span>查看作答</span>'
-            } else {
-                textarea.value = originalAnswer
-                textarea.classList.remove('is-showing-answer')
-                showingAnswer = false
-                this.innerHTML = '<i class="fas fa-eye"></i><span>查看答案</span>'
-            }
+        actionBtn.hidden = !isReviewed
+        actionBtn.textContent = '查看答案'
+        actionBtn.setAttribute('aria-expanded', 'false')
+        actionBtn.addEventListener('click', () => {
+            reference.hidden = !reference.hidden
+            reference.textContent = reference.hidden ? '' : answerKeyMap.value.get(questionId)?.answer_text || '（未设置标准答案）'
+            actionBtn.setAttribute('aria-expanded', String(!reference.hidden))
+            actionBtn.textContent = reference.hidden ? '查看答案' : '收起答案'
         })
-        footer.appendChild(actionBtn)
+        wrapper.append(actionBtn, reference)
+        node.actionBtn = actionBtn
     }
-    wrapper.appendChild(footer)
-
-    slotNodes.value.set(questionId, { wrapper, textarea, status: badge, mode: 'study' })
+    slotNodes.value.set(questionId, node)
 
     return wrapper
+}
+
+function setReferences(open) {
+    for (const node of slotNodes.value.values()) {
+        if (node.refWrapper) node.refWrapper.open = open
+    }
 }
 
 function renderReviewSlot(questionId, index) {
@@ -969,11 +774,12 @@ function renderReviewSlot(questionId, index) {
     answerBox.readOnly = true
     answerBox.value = submission?.answer_text ?? '学生尚未提交'
 
-    const refWrapper = document.createElement('div')
+    const refWrapper = document.createElement('details')
+    refWrapper.open = true
     refWrapper.className = 'question-reference-wrapper'
-    const refLabel = document.createElement('span')
+    const refLabel = document.createElement('summary')
     refLabel.className = 'question-reference-label'
-    refLabel.textContent = '📖 参考答案：'
+    refLabel.textContent = '参考答案'
     const refText = document.createElement('div')
     refText.className = 'question-reference-text'
     refText.textContent = answerKey?.answer_text || '（未设置参考答案）'
@@ -1009,7 +815,7 @@ function renderReviewSlot(questionId, index) {
 
     toolbar.append(status, correctBtn, partialBtn, wrongBtn)
     wrapper.append(header, answerBox, refWrapper, toolbar)
-    slotNodes.value.set(questionId, { wrapper, answerBox, status, mode: 'review', correctBtn, partialBtn, wrongBtn })
+    slotNodes.value.set(questionId, { wrapper, answerBox, refWrapper, status, mode: 'review', correctBtn, partialBtn, wrongBtn })
 
     return wrapper
 }
@@ -1032,6 +838,7 @@ function renderAnswerSlot(questionId, index) {
     textarea.className = 'question-textarea question-textarea-answer'
     textarea.rows = 3
     textarea.placeholder = '设置标准答案'
+    textarea.setAttribute('aria-label', `第 ${index} 题标准答案`)
     textarea.value = key.answer_text ?? ''
 
     textarea.addEventListener('input', () => {
@@ -1066,213 +873,95 @@ function renderAnswerSlot(questionId, index) {
     return wrapper
 }
 
-// ========== 答题卡 ==========
-function buildH1QuestionMap(markdownWithSlots) {
-    const sections = []
-    const lines = markdownWithSlots.split('\n')
-    let currentH1 = null
-    let currentQuestions = []
-    let globalIndex = 0 // 全文章顺序号（与题干标签/答题角标一致，跨章节递增）
-
-    for (const line of lines) {
-        const trimmed = line.trim()
-        if (trimmed.startsWith('# ')) {
-            if (currentH1 && currentQuestions.length > 0) {
-                sections.push({ h1Title: currentH1, questions: [...currentQuestions] })
-            }
-            currentH1 = trimmed.replace(/^#\s+/, '')
-            currentQuestions = []
-        } else if (currentH1) {
-            const idMatch = line.match(/data-question-id="([^"]+)"/)
-            if (idMatch) {
-                globalIndex++
-                currentQuestions.push({
-                    questionId: idMatch[1],
-                    localIndex: globalIndex
-                })
-            }
-        }
-    }
-    if (currentH1 && currentQuestions.length > 0) {
-        sections.push({ h1Title: currentH1, questions: [...currentQuestions] })
-    }
-
-    return sections
-}
-
-function toggleAnswerSheet() {
-    if (answerSheetActive.value) {
-        answerSheetActive.value = false
-        setTimeout(() => { answerSheetVisible.value = false }, 300)
-    } else {
-        if (tocActive.value) {
-            tocActive.value = false
-            setTimeout(() => { tocVisible.value = false }, 300)
-        }
-        answerSheetVisible.value = true
-        nextTick(() => {
-            requestAnimationFrame(() => {
-                answerSheetActive.value = true
-            })
-        })
-    }
-}
-
-function closeAnswerSheet() {
-    answerSheetActive.value = false
-    setTimeout(() => { answerSheetVisible.value = false }, 300)
-}
-
-// ========== 目录 ==========
-function setupHeadingIds(container) {
-    const headings = container.querySelectorAll('h1, h2')
-    const tree = []
-    let currentH1 = null
-    let idCounter = 0
-
-    headings.forEach(el => {
-        el.id = `toc-heading-${idCounter++}`
-        const text = el.textContent.trim()
-        const level = el.tagName === 'H1' ? 1 : 2
-
-        if (level === 1) {
-            currentH1 = { id: el.id, text, level, children: [] }
-            tree.push(currentH1)
-        } else if (currentH1 && level === 2) {
-            currentH1.children.push({ id: el.id, text, level })
-        }
+// 正文中的一级、二级标题生成目录。开篇没有一级标题时，二级标题也能独立导航。
+function setupNavigation(container) {
+    const chapters = []
+    let parent = null
+    headings = Array.from(container.querySelectorAll('h1, h2'))
+    headings.forEach((el, index) => {
+        el.id = `toc-heading-${index}`
+        const item = { id: el.id, text: el.textContent.trim(), children: [] }
+        if (el.tagName === 'H1') parent = item
+        if (parent && el.tagName === 'H2') parent.children.push(item)
+        else chapters.push(item)
     })
-
-    // 同步更新 h1QuestionSections 中的 headingId，供答题卡跳转使用
-    if (tree.length > 0) {
-        h1QuestionSections.value = h1QuestionSections.value.map((section, idx) => ({
-            ...section,
-            headingId: tree[idx]?.id || ''
-        }))
-    }
-
-    return tree
+    tocData.value = chapters
 }
 
-function toggleToc() {
-    if (tocActive.value) {
-        tocActive.value = false
-        setTimeout(() => { tocVisible.value = false }, 300)
-    } else {
-        if (answerSheetActive.value) {
-            answerSheetActive.value = false
-            setTimeout(() => { answerSheetVisible.value = false }, 300)
-        }
-        tocVisible.value = true
-        nextTick(() => {
-            requestAnimationFrame(() => {
-                tocActive.value = true
-            })
-        })
+async function revealColumn(el) {
+    if (!el.getClientRects().length && hasSidebar.value) {
+        layoutMode.value = 'both'
+        await nextTick()
     }
 }
 
-function closeToc() {
-    tocActive.value = false
-    setTimeout(() => { tocVisible.value = false }, 300)
-}
-
-function scrollToHeading(headingId) {
-    if (!headingId) return
-    const el = document.getElementById(headingId)
-    if (el) {
-        // 偏移吸顶头部 + 阅读工具条，使标题不被遮挡
-        const NAV_BAR_HEIGHT = getStickyChromeOffset()
-        const rect = el.getBoundingClientRect()
-        window.scrollBy({
-            top: rect.top - NAV_BAR_HEIGHT,
-            behavior: 'smooth'
-        })
+async function scrollToHeading(headingId) {
+    const el = headings.find(heading => heading.id === headingId)
+    if (!el) return
+    paging?.reveal(el)
+    if (el.matches('.paged-heading')) {
+        const section = el.closest('.paged-heading-row')?.nextElementSibling
+        const mainColumn = section?.querySelector('.detail-main-column')
+        if (mainColumn) mainColumn.scrollTop = 0
     }
-    closeToc()
-    closeAnswerSheet()
+    await revealColumn(el)
+    alignReaderTarget(el.closest('.reader-block') || el)
 }
 
-/**
- * 跳转到具体题目卡片（不是章节顶部）。
- * 错题本 / 训练舱的「跳转原文」都带 ?q=题号，靠它精准落到题卡。
- */
-function scrollToQuestion(questionId, fallbackHeadingId = null) {
+async function scrollToQuestion(questionId) {
     const node = slotNodes.value.get(String(questionId))?.wrapper
-    if (!node) {
-        scrollToHeading(fallbackHeadingId)
-        return
-    }
-    closeToc()
-    closeAnswerSheet()
-    // 题卡只包含作答框；题干（含材料/选项/图片）在题卡上方。
-    // 有「第 N 题」题干标记时以它为准，否则退回题卡本身。
-    const stem = findStemAnchor(questionId)
-    focusQuestionNode(stem || node, node)
+    if (!node) return
+    paging?.reveal(node)
+    await revealColumn(node)
+    // 同栏时展示题干，分栏时定位到实际可填写的卡片。
+    const label = detailBodyRef.value?.querySelector(`.stem-label[data-stem-id="${CSS.escape(String(questionId))}"]`)
+    const sameColumn = label && label.closest('.detail-sidebar-column') === node.closest('.detail-sidebar-column')
+    const anchor = sameColumn ? label.closest('p') || label : node
+    focusQuestionNode(anchor.closest('.reader-block') || anchor, node)
 }
 
-/** 找到 questionId 对应的题干标记：题卡上方最近的「第 N 题」，遇到上一题题卡即停止 */
-function findStemAnchor(questionId) {
-    const node = slotNodes.value.get(String(questionId))?.wrapper
-    if (!node) return null
-    let current = node
-    while (current && current !== document.body) {
-        let sibling = current.previousElementSibling
-        while (sibling) {
-            if (sibling.classList?.contains('question-card')) return null
-            const label = sibling.matches?.('.stem-label')
-                ? sibling
-                : sibling.querySelector?.('.stem-label')
-            if (label) return label.closest('p') || label.parentElement
-            sibling = sibling.previousElementSibling
+let clearHighlightTimer
+function focusQuestionNode(node, card) {
+    detailBodyRef.value?.querySelector('.is-route-target')?.classList.remove('is-route-target')
+    window.clearTimeout(clearHighlightTimer)
+    card.classList.add('is-route-target')
+    clearHighlightTimer = window.setTimeout(() => card.classList.remove('is-route-target'), 3200)
+    alignReaderTarget(node, card)
+}
+
+// 双栏时题栏有自己的滚动位置。长题干超出一屏时优先露出作答框。
+function alignReaderTarget(node, card = node) {
+    const section = node.closest('.paged-section')
+    if (section && window.matchMedia('(max-width: 768px)').matches) {
+        const pane = node.closest('.detail-main-column, .detail-sidebar-column')
+        const offset = pane.querySelector('.question-pager')?.offsetHeight || 0
+        if (node.matches('h2, .reader-block') && !card.matches('.question-card')) {
+            pane.scrollTop += node.getBoundingClientRect().top - pane.getBoundingClientRect().top - offset
         }
-        current = current.parentElement
-        if (current?.classList?.contains('detail-body')) break
+        node = section.previousElementSibling
     }
-    return null
-}
-
-function focusQuestionNode(node, highlightNode = node) {
-    const offset = getStickyChromeOffset()
-    const align = () => {
-        const rect = node.getBoundingClientRect()
-        window.scrollBy({ top: rect.top - offset, behavior: 'smooth' })
+    const sidebar = node.closest('.detail-sidebar-column')
+    let anchor = node
+    if (sidebar && sidebar.scrollHeight > sidebar.clientHeight) {
+        const stemTop = node.getBoundingClientRect().top
+        const targetTop = card.getBoundingClientRect().bottom - stemTop > sidebar.clientHeight - 16
+            ? card.getBoundingClientRect().top : stemTop
+        sidebar.scrollBy({ top: targetTop - sidebar.getBoundingClientRect().top - 8, behavior: 'smooth' })
+        anchor = sidebar
     }
-    align()
-    // 图片/公式把题卡撑高后，第一次滚动可能偏上；600ms 后按最终高度再对齐一次
-    window.setTimeout(() => {
-        const rect = node.getBoundingClientRect()
-        if (Math.abs(rect.top - offset) > 48) align()
-    }, 600)
-
-    node.classList.add('is-route-target')
-    highlightNode.classList.add('is-route-target')
-    window.clearTimeout(focusQuestionNode.timer)
-    focusQuestionNode.timer = window.setTimeout(() => {
-        node.classList.remove('is-route-target')
-        highlightNode.classList.remove('is-route-target')
-    }, 3200)
+    window.scrollBy({ top: anchor.getBoundingClientRect().top - getStickyChromeOffset(), behavior: 'smooth' })
 }
 
 /** 进入阅读器时若带 ?q=题号，等题卡渲染完成后精准定位并短暂高亮 */
 function focusQuestionFromRoute() {
     const questionId = route.query.q
     if (!questionId) return
-    const node = slotNodes.value.get(String(questionId))?.wrapper
-    if (node) focusQuestionNode(findStemAnchor(questionId) || node, node)
+    scrollToQuestion(questionId)
 }
 
-function toggleTocH1(idx) {
-    expandedTocH1.value = expandedTocH1.value === idx ? null : idx
-}
-
-/** 吸顶头部 + 阅读工具条的实际高度，用于目录/答题卡跳转时留出可见空间 */
 function getStickyChromeOffset() {
-    const header = document.querySelector('.site-header')
-    const tools = document.querySelector('.reader-tools')
-    const headerHeight = header?.offsetHeight || 76
-    const toolsHeight = tools?.offsetHeight || 58
-    return headerHeight + toolsHeight + 12
+    const toolbarHeight = tools.value && getComputedStyle(tools.value).position === 'sticky' ? tools.value.offsetHeight : 0
+    return (document.querySelector('.site-header')?.offsetHeight || 0) + toolbarHeight + 16
 }
 
 function findCenterHeading() {
@@ -1284,6 +973,7 @@ function findCenterHeading() {
     let minDist = Infinity
 
     headings.forEach(h => {
+        if (!h.getClientRects().length) return
         const rect = h.getBoundingClientRect()
         const hCenter = rect.top + rect.height / 2 + window.scrollY
         const dist = Math.abs(hCenter - viewCenter)
@@ -1310,7 +1000,8 @@ async function handleAddToWrongBook(questionId, btn) {
     const key = String(questionId)
     const node = slotNodes.value.get(key)
     const submission = submissionMap.value.get(key)
-    const answer = node?.textarea?.value || submission?.answer_text || ''
+    const answer = node?.field?.value ?? submission?.answer_text ?? ''
+    btn.disabled = true
     try {
         await wrongQuestionsStore.collectManual({
             sourceArticleId: blogId.value,
@@ -1318,11 +1009,9 @@ async function handleAddToWrongBook(questionId, btn) {
             myAnswer: answer
         })
         showToast('已加入错题本', 'success')
-        if (btn) {
-            btn.disabled = true
-            btn.innerHTML = '<i class="fas fa-check"></i><span>已加入</span>'
-        }
+        btn.innerHTML = '<i aria-hidden="true" class="fas fa-check"></i><span>已加入</span>'
     } catch (error) {
+        btn.disabled = false
         if (error.code === 'wrong_book_entry_exists') {
             showToast('该题已在错题本中', 'info')
             return
@@ -1339,7 +1028,7 @@ async function persistStudyAnswers({ silent = false, targetQuestionId = null, ke
 
     try {
         if (!blogId.value || !studentId.value) {
-            if (!silent) setFabStatus(false, '当前文章没有可用的学生身份，无法提交')
+            if (!silent) notifyResult(false, '当前文章没有可用的学生身份，无法提交')
             return false
         }
 
@@ -1350,7 +1039,9 @@ async function persistStudyAnswers({ silent = false, targetQuestionId = null, ke
             const submission = submissionMap.value.get(questionId)
             if (submission?.review_status === 'reviewed') return
 
-            const answer = node.textarea?.value || ''
+            // 点选题需学员明确确认，切换标签或离开页面不触发自动批阅。
+            if (silent && node.choices) return
+            const answer = node.field?.value || ''
             if (!submission && answer.trim() === '') return
 
             rows.push({
@@ -1360,7 +1051,7 @@ async function persistStudyAnswers({ silent = false, targetQuestionId = null, ke
         })
 
         if (!rows.length) {
-            if (!silent) setFabStatus(true, '没有需要提交的内容')
+            if (!silent) notifyResult(true, '没有需要提交的内容')
             return true
         }
 
@@ -1368,7 +1059,7 @@ async function persistStudyAnswers({ silent = false, targetQuestionId = null, ke
             blogId.value, row.question_id, row.answer_text, { keepalive })))
         loadedStudyState = null
 
-        if (!silent) setFabStatus(true, '提交成功！')
+        if (!silent) notifyResult(true, '提交成功！')
         return true
     } finally {
         isSubmitting.value = false
@@ -1381,7 +1072,7 @@ async function persistAnswerKeys({ silent = false, keepalive = false } = {}) {
 
     try {
         if (!blogId.value) {
-            if (!silent) setFabStatus(false, '当前文章无效，无法保存')
+            if (!silent) notifyResult(false, '当前文章无效，无法保存')
             return false
         }
 
@@ -1402,12 +1093,12 @@ async function persistAnswerKeys({ silent = false, keepalive = false } = {}) {
         })
 
         if (!rows.length) {
-            if (!silent) setFabStatus(true, '没有可保存的答案设置')
+            if (!silent) notifyResult(true, '没有可保存的答案设置')
             return true
         }
 
         if (!hasAnyContent) {
-            if (!silent) setFabStatus(false, '请先填写标准答案内容再保存')
+            if (!silent) notifyResult(false, '请先填写标准答案内容再保存')
             return false
         }
 
@@ -1417,7 +1108,7 @@ async function persistAnswerKeys({ silent = false, keepalive = false } = {}) {
             autoGrade: row.auto_grade
         })), { keepalive })
 
-        if (!silent) setFabStatus(true, '保存成功！')
+        if (!silent) notifyResult(true, '保存成功！')
         return true
     } finally {
         isSubmitting.value = false
@@ -1426,7 +1117,7 @@ async function persistAnswerKeys({ silent = false, keepalive = false } = {}) {
 
 async function persistReviewResult(questionId, reviewResult) {
     if (!blogId.value || !studentId.value) {
-        setFabStatus(false, '请先从管理员页面选择学生后再批阅')
+        notifyResult(false, '请先从管理员页面选择学生后再批阅')
         return false
     }
 
@@ -1436,7 +1127,7 @@ async function persistReviewResult(questionId, reviewResult) {
         reviewed = await learningGateway.review(blogId.value, studentId.value, questionId, reviewResult)
     } catch (error) {
         console.error('保存批阅结果失败:', error)
-        setFabStatus(false, '批阅保存失败，请重试')
+        notifyResult(false, '批阅保存失败，请重试')
         return false
     }
 
@@ -1454,23 +1145,12 @@ async function persistReviewResult(questionId, reviewResult) {
         status.className = `question-pill ${cls}`
     }
 
-    setFabStatus(true, '批阅已保存')
+    notifyResult(true, '批阅已保存')
     return true
 }
 
-// ========== FAB 状态反馈 ==========
-function setFabStatus(success, message) {
-    if (success) {
-        fabStatusClass.value = 'is-success'
-        showToast(message || '成功', 'success')
-    } else {
-        fabStatusClass.value = 'is-error'
-        showToast(message || '失败', 'error')
-    }
-
-    setTimeout(() => {
-        fabStatusClass.value = ''
-    }, 2500)
+function notifyResult(success, message) {
+    showToast(message, success ? 'success' : 'error')
 }
 
 // ========== 刷新提交状态 ==========
@@ -1480,6 +1160,8 @@ async function refreshSubmissionStatus() {
 
     if (!blogIdValue || !studentIdValue) return
 
+    // 刚自动批阅的题可能首次返回参考答案。与提交状态共用同一次读取。
+    answerKeyMap.value = await loadQuestionAnswerKeys(blogIdValue)
     const newSubmissions = await loadQuestionSubmissions(blogIdValue, studentIdValue)
     submissionMap.value = newSubmissions
 
@@ -1493,18 +1175,15 @@ async function refreshSubmissionStatus() {
             statusNode.className = `question-pill ${cls}`
         }
 
-        if (currentMode.value === 'study' && node.textarea) {
-            const isReviewed = submission?.review_status === 'reviewed'
-            if (isReviewed) {
-                node.textarea.readOnly = true
-                node.textarea.classList.add('is-locked')
-                if (submission?.answer_text) {
-                    node.textarea.value = submission.answer_text
-                }
-            } else {
-                node.textarea.readOnly = false
-                node.textarea.classList.remove('is-locked')
+        if (node.mode === 'study') {
+            const locked = submission?.review_status === 'reviewed'
+            if (locked) node.field.value = submission.answer_text ?? ''
+            if (node.choices) node.choices.sync(locked)
+            else {
+                node.field.readOnly = locked
+                node.field.classList.toggle('is-locked', locked)
             }
+            if (node.actionBtn) node.actionBtn.hidden = !locked
         }
     })
 }
@@ -1515,17 +1194,19 @@ function initializeQuestionSlots() {
 
     const slotElements = Array.from(detailBodyRef.value.querySelectorAll('.question-slot'))
 
-    slotElements.forEach((slotEl, index) => {
-        const questionId = questionIdList.value[index]
-        if (!questionId) return
+    // 双栏可能改变 DOM 顺序，保存时仍按占位符的原始编号取题。
+    slotElements.forEach(slotEl => {
+        const questionId = slotEl.dataset.questionId
+        const order = questionOrder.value.get(questionId)
+        if (!order) return
 
         let node = null
         if (currentMode.value === 'study' || currentMode.value === 'preview') {
-            node = renderStudySlot(questionId, index + 1)
+            node = renderStudySlot(questionId, order)
         } else if (currentMode.value === 'review') {
-            node = renderReviewSlot(questionId, index + 1)
+            node = renderReviewSlot(questionId, order)
         } else if (currentMode.value === 'answer') {
-            node = renderAnswerSlot(questionId, index + 1)
+            node = renderAnswerSlot(questionId, order)
         }
 
         if (node) {
@@ -1536,27 +1217,21 @@ function initializeQuestionSlots() {
 
 // ========== 重置状态 ==========
 function resetDetailState() {
-    questionCount.value = 0
-    questionIdList.value = []
+    paging = null
+    questionOrder.value = new Map()
     questionTextMap.value = new Map()
     answerKeyMap.value = new Map()
     submissionMap.value = new Map()
     slotNodes.value = new Map()
     statusNodes.value = new Map()
     loadedStudyState = null
-    contentVersion.value++
     isSubmitting.value = false
-    fabStatusClass.value = ''
     renderedContent.value = ''
     layoutMode.value = 'both'
     hasSidebar.value = false
-    h1QuestionSections.value = []
-    answerSheetVisible.value = false
-    answerSheetActive.value = false
     tocData.value = []
-    tocVisible.value = false
-    tocActive.value = false
-    expandedTocH1.value = null
+    headings = []
+    activeHeading.value = ''
 }
 
 // ========== 加载内容 ==========
@@ -1599,7 +1274,7 @@ async function loadPreviewArticle() {
     previewArticle.value = {
         id: blogId.value,
         title: target.title || `课件 ${blogId.value}`,
-        series: target.series || '',
+        series: target.series || target.subject || '',
         date: ''
     }
     return { article: previewArticle.value, markdown: loaded.markdown }
@@ -1659,21 +1334,19 @@ async function loadContent() {
         }
         if (!content) throw new Error('文件加载失败')
 
-        // 1. 处理图片嵌入语法
+        // 模板头是编辑器元数据。只去掉文首含课件字段的块，保留普通导读和分栏线。
+        content = content.replace(/^\uFEFF?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/,
+            (block, fields) => /^(?:defaultLayout|subject|title):/m.test(fields) ? '' : block)
         content = processMarkdown(content)
 
         // 2. 注入题目占位符
         const slotResult = injectQuestionSlots(content)
-        questionCount.value = slotResult.questionCount
-        questionIdList.value = slotResult.questionIdList
+        questionOrder.value = slotResult.order
 
-        // 3. 构建 h1 → 题目映射（用于答题卡）
-        h1QuestionSections.value = buildH1QuestionMap(slotResult.markdown)
-
-        // 4. 检测是否有侧栏内容，并渲染 Markdown
+        // 3. 检测侧栏并渲染 Markdown
         const sections = parseMarkdownWithSidebar(slotResult.markdown)
         hasSidebar.value = sections.some(s => s.sidebarContent.join('').trim().length > 0)
-        renderedContent.value = renderMarkdownWithSidebar(slotResult.markdown)
+        renderedContent.value = renderMarkdownWithSidebar(slotResult.markdown, sections)
         blogTitle.value = blog.title
         const suffix = currentMode.value === 'study' ? ''
             : currentMode.value === 'review' ? ' · 批阅'
@@ -1683,8 +1356,14 @@ async function loadContent() {
         // 4. 等待 DOM 更新
         await nextTick()
 
-        // 5. 渲染数学公式
+        // 5. 表格独立滚动，公式在最终容器内排版。
         if (detailBodyRef.value) {
+            for (const table of detailBodyRef.value.querySelectorAll('table')) {
+                const frame = document.createElement('div')
+                frame.className = 'reader-table'
+                table.replaceWith(frame)
+                frame.append(table)
+            }
             await renderMath(detailBodyRef.value)
         }
 
@@ -1703,27 +1382,24 @@ async function loadContent() {
         await nextTick()
         initializeQuestionSlots()
 
-        // 7.1 从错题本/训练舱带 ?q=题号进入时，精准定位到该题并高亮
+        if (detailBodyRef.value) {
+            arrangeReaderCards(detailBodyRef.value)
+            prepareReaderQuestions(detailBodyRef.value, slotNodes.value, questionTextMap.value)
+            setupNavigation(detailBodyRef.value)
+            paging = setupReaderPaging(detailBodyRef.value, handleReaderScroll)
+            observe(detailBodyRef.value)
+        }
         await nextTick()
         focusQuestionFromRoute()
 
-        // 8. 为 h1/h2 注入 ID 并构建目录数据
-        if (detailBodyRef.value) {
-            tocData.value = setupHeadingIds(detailBodyRef.value)
-        }
-
-        // 9. 观察图片嵌入
-        if (detailBodyRef.value) {
-            observe(detailBodyRef.value)
-        }
-
-        // 10. 从编辑页「导出 PDF」跳转过来时自动打开打印（浏览器里选「另存为 PDF」）
+        // 8. 从编辑页「导出 PDF」跳转过来时自动打开打印（浏览器里选「另存为 PDF」）
         if (currentMode.value === 'preview' && route.query.print === '1') {
             window.setTimeout(() => { printArticle() }, 400)
         }
 
     } catch (e) {
         console.error('加载内容失败:', e)
+        blogTitle.value = '课件加载失败'
         const text = e?.code === 'courseware_content_missing'
             ? '这篇课件的正文在服务端缺失，请联系管理员恢复后再试。'
             : '无法读取文章内容，请稍后重试。'
@@ -1759,6 +1435,7 @@ function waitForPrintAssets() {
 }
 
 function closePdfExport() {
+    pdfModalRef.value?.close()
     if (pdfExportUrl) {
         URL.revokeObjectURL(pdfExportUrl)
         pdfExportUrl = ''
@@ -1774,12 +1451,16 @@ function handlePdfSave() {
 function buildPdfStage() {
     if (!detailBodyRef.value || !pdfStageBodyRef.value) return
     const clone = detailBodyRef.value.cloneNode(true)
+    // 导出只使用原文排版，不包含屏幕上的卡片容器。
+    clone.querySelectorAll('.reader-block').forEach(block => block.replaceWith(...block.childNodes))
     clone.classList.add('pdf-export-body')
     clone.removeAttribute('id')
     clone.querySelectorAll([
         '.question-card',
         '.question-slot',
-        '.question-group',
+        '.pane-divider',
+        '.chapter-pager',
+        '.question-pager',
         '.question-pill',
         '.question-textarea',
         '.question-card-footer',
@@ -1819,6 +1500,7 @@ async function exportPdfFile() {
             sizeLabel: formatFileSize(result.bytes)
         }
         await nextTick()
+        pdfModalRef.value?.showModal()
         pdfModalRef.value?.querySelector('[data-pdf-save]')?.focus()
     } finally {
         if (typeof dismissProgress === 'function') dismissProgress()
@@ -1852,57 +1534,28 @@ async function printArticle() {
 }
 
 // ========== 布局切换 ==========
-function cycleLayoutMode() {
-    // 记录切换前屏幕中央所在的 h1
-    const centerH1Id = findCenterHeading()
-
-    const states = ['both', 'left', 'right']
-    const idx = states.indexOf(layoutMode.value)
-    layoutMode.value = states[(idx + 1) % states.length]
-
-    // 切换后自动跳转到该 h1 顶部（偏移导航栏高度）
-    if (centerH1Id) {
-        nextTick(() => {
-            const el = document.getElementById(centerH1Id)
-            if (el) {
-                const NAV_BAR_HEIGHT = getStickyChromeOffset()
-                const rect = el.getBoundingClientRect()
-                window.scrollBy({
-                    top: rect.top - NAV_BAR_HEIGHT,
-                    behavior: 'smooth'
-                })
-            }
-        })
-    }
+function setLayout(value) {
+    if (layoutMode.value === value) return
+    // 首屏切换时不移动页面，长文中切换时保留正在阅读的章节。
+    const current = sheet.value.getBoundingClientRect().top < 0 ? findCenterHeading() : null
+    layoutMode.value = value
+    if (current) nextTick(() => scrollToHeading(current))
 }
 
-// ========== FAB 按钮处理 ==========
-async function handleFabClick() {
+async function submitAnswers() {
     if (isSubmitting.value) return
-
-    let ok
-    if (currentMode.value === 'study') {
-        ok = await persistStudyAnswers({ silent: false })
-    } else if (currentMode.value === 'answer') {
-        ok = await persistAnswerKeys({ silent: false })
-    }
-
-    if (ok) {
-        await refreshSubmissionStatus()
+    try {
+        if (currentMode.value === 'study') {
+            if (await persistStudyAnswers()) await refreshSubmissionStatus()
+        } else if (currentMode.value === 'answer') {
+            await persistAnswerKeys()
+        }
+    } catch {
+        notifyResult(false, '保存失败，请稍后重试')
     }
 }
 
-// ========== 断点监听 ==========
-const breakpointMql = window.matchMedia('(min-width: 1024px)')
-let lastIsDesktop = breakpointMql.matches
-
-function handleBreakpointChange(e) {
-    const nowDesktop = e.matches
-    if (nowDesktop !== lastIsDesktop) {
-        lastIsDesktop = nowDesktop
-        loadContent()
-    }
-}
+const resizeObserver = new ResizeObserver(handleReaderScroll)
 
 // ========== 页面关闭前自动保存 ==========
 let autoSavePromise = null
@@ -1939,6 +1592,15 @@ function handleVisibilityChange() {
     if (document.visibilityState === 'hidden') autoSaveCurrentMode()
 }
 
+// 独立作答区仅显示右栏时，将同一个错题本按钮移到可见题号旁。
+watch(layoutMode, mode => {
+    for (const node of slotNodes.value.values()) {
+        if (!node.stemHead || !node.wrongBtn || node.choices) continue
+        const target = mode === 'right' ? node.head : node.stemHead
+        target.append(node.wrongBtn)
+    }
+})
+
 // ========== 路由监听 ==========
 watch(
     [() => route.query.mode, () => route.query.studentId],
@@ -1969,7 +1631,8 @@ onMounted(async () => {
     if (!detailBodyRef.value) return
     await loadContent()
     if (!detailBodyRef.value) return
-    breakpointMql.addEventListener('change', handleBreakpointChange)
+    resizeObserver.observe(sheet.value)
+    window.addEventListener('resize', handleReaderScroll)
     window.addEventListener('pagehide', handlePageHide)
     document.addEventListener('visibilitychange', handleVisibilityChange)
     window.addEventListener('scroll', handleReaderScroll, { passive: true })
@@ -1981,7 +1644,9 @@ onUnmounted(() => {
     autoSaveCurrentMode()
     disconnect()
     closePdfExport()
-    breakpointMql.removeEventListener('change', handleBreakpointChange)
+    window.clearTimeout(clearHighlightTimer)
+    resizeObserver.disconnect()
+    window.removeEventListener('resize', handleReaderScroll)
     window.removeEventListener('pagehide', handlePageHide)
     document.removeEventListener('visibilitychange', handleVisibilityChange)
     window.removeEventListener('scroll', handleReaderScroll)
@@ -1990,1679 +1655,8 @@ onUnmounted(() => {
 })
 </script>
 
+<style scoped src="./reader.css"></style>
 <style scoped>
-/* ==========================================================================
-   NEST · 学巢 — 阅读器（Riso Campus 印刷学院风）
-   奶油纸张 + 墨黑文字 + 印刷纯色块 + 硬边框 / 错位硬阴影。
-   仅使用 theme.css token；不使用毛玻璃、发光与深色页面底。
-   ========================================================================== */
-
-.reader {
-    --reader-fs: 1.08rem;
-    --reader-lh: 1.85;
-    --reader-sticky-top: calc(var(--header-h) - 4px);
-    position: relative;
-    width: 100%;
-    max-width: var(--page-max);
-    margin: 0 auto;
-    padding: 30px 24px calc(88px + env(safe-area-inset-bottom) + 32px);
-    color: var(--text-2);
-}
-
-.reader--fs-sm { --reader-fs: 0.98rem; }
-.reader--fs-md { --reader-fs: 1.08rem; }
-.reader--fs-lg { --reader-fs: 1.2rem; }
-
-/* --- 顶部阅读进度（纸面刻度线） ----------------------------------------- */
-.reader-progress {
-    position: fixed;
-    top: 0;
-    left: 0;
-    right: 0;
-    z-index: 320;
-    height: 5px;
-    background: var(--paper-2);
-    border-bottom: 1px solid var(--ink);
-    pointer-events: none;
-}
-
-.reader-progress__bar {
-    display: block;
-    height: 100%;
-    border-right: 1px solid var(--ink);
-    background: var(--vermilion);
-    transition: width var(--dur-fast) linear;
-}
-
-.reader-shell {
-    position: relative;
-}
-
-/* --- 文章头部（纸卡 + 网点装饰） --------------------------------------- */
-.reader-hero {
-    position: relative;
-    overflow: hidden;
-    margin-bottom: 20px;
-    padding: 26px clamp(20px, 3.6vw, 42px) 24px;
-    border-radius: var(--r-lg);
-}
-
-.reader-hero__halftone {
-    position: absolute;
-    right: 0;
-    top: 0;
-    width: 164px;
-    height: 120px;
-    background-image: radial-gradient(var(--cobalt) 2px, transparent 2.4px);
-    background-size: 13px 13px;
-    opacity: 0.14;
-    pointer-events: none;
-}
-
-.reader-hero__top {
-    position: relative;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 14px;
-    flex-wrap: wrap;
-}
-
-.reader-mode {
-    font-family: var(--font-mono);
-    letter-spacing: 0.06em;
-}
-
-.reader-preview-nav {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-}
-
-.reader-preview-back {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 4px 12px;
-    border: 1.5px solid var(--ink);
-    border-radius: var(--r-full);
-    background: var(--paper-1);
-    color: var(--ink);
-    font-family: var(--font-body);
-    font-size: 0.76rem;
-    font-weight: 700;
-    cursor: pointer;
-    box-shadow: 2px 2px 0 var(--ink);
-    transition: transform var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
-}
-
-.reader-preview-back:hover {
-    transform: translate(-1px, -1px);
-    box-shadow: 3px 3px 0 var(--ink);
-}
-
-.reader-title {
-    overflow-wrap: anywhere;
-    position: relative;
-    margin: 12px 0 16px;
-    font-family: var(--font-display);
-    font-size: clamp(1.6rem, 3.2vw, 2.5rem);
-    font-weight: 800;
-    line-height: 1.14;
-    letter-spacing: -0.025em;
-    color: var(--ink);
-    text-wrap: balance;
-}
-
-.reader-meta {
-    position: relative;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
-}
-
-/* 全页唯一的 ink 反白区块：阅读进度条 */
-.reader-meter {
-    position: relative;
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    margin-top: 20px;
-    padding: 9px 14px;
-    border: 1.5px solid var(--ink);
-    border-radius: var(--r-full);
-    background: var(--ink);
-    box-shadow: 4px 4px 0 var(--vermilion);
-}
-
-.reader-meter .progress {
-    flex: 1;
-    height: 9px;
-    border-color: var(--paper-1);
-    background: var(--paper-2);
-}
-
-.reader-meter .progress__bar {
-    background: var(--lime);
-}
-
-.reader-meter__label {
-    flex-shrink: 0;
-    color: var(--paper-1);
-    font-size: 0.7rem;
-    font-weight: 700;
-    letter-spacing: 0.1em;
-}
-
-/* --- 阅读工具条（纸白胶囊 + 墨线硬阴影） -------------------------------- */
-.reader-tools {
-    position: sticky;
-    top: var(--reader-sticky-top);
-    z-index: 90;
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    flex-wrap: wrap;
-    margin-bottom: 20px;
-    padding: 7px 9px;
-    border-radius: var(--r-full);
-    border: 1.5px solid var(--ink);
-    background: var(--paper-1);
-    box-shadow: 4px 4px 0 var(--ink);
-}
-
-.reader-size-select { display: none; }
-
-.reader-fontsize {
-    flex-shrink: 0;
-    border-color: var(--ink);
-    box-shadow: 2px 2px 0 var(--ink);
-}
-
-.reader-fontsize__btn {
-    min-width: 38px;
-    height: 36px;
-    justify-content: center;
-    font-family: var(--font-mono);
-}
-
-.reader-tools__divider {
-    width: 2px;
-    height: 24px;
-    margin: 0 5px;
-    background: var(--ink);
-    opacity: 0.32;
-}
-
-.reader-tool {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 7px;
-    height: 40px;
-    padding: 0 14px;
-    border-radius: var(--r-full);
-    border: 1.5px solid transparent;
-    background: transparent;
-    color: var(--text-2);
-    font-size: 0.78rem;
-    font-weight: 700;
-    letter-spacing: 0.01em;
-    white-space: nowrap;
-    transition: color var(--dur-fast), background var(--dur-fast), border-color var(--dur-fast),
-        transform var(--dur-fast) var(--ease-out);
-}
-
-.reader-tool i {
-    font-size: 0.86rem;
-}
-
-.reader-tool:hover {
-    color: var(--ink);
-    background: var(--paper-2);
-    border-color: var(--ink);
-}
-
-.reader-tool:active {
-    transform: translate(1px, 1px);
-}
-
-.reader-tool.is-active {
-    color: var(--paper-1);
-    background: var(--ink);
-    border-color: var(--ink);
-}
-
-.reader-tool--end {
-    margin-left: auto;
-}
-
-/* 导出 PDF：学习 / 批阅 / 答案设置 / 预览各模式常驻可用 */
-.reader-tool--pdf {
-    color: var(--ink);
-}
-
-.reader-tool--pdf i {
-    color: var(--vermilion);
-}
-
-.reader-tool--pdf:hover {
-    background: var(--butter);
-}
-
-.reader-tool--pdf.is-busy {
-    cursor: progress;
-    opacity: 0.7;
-}
-
-.reader-tools__hint {
-    margin-left: 4px;
-    color: var(--text-3);
-    font-size: 0.68rem;
-    letter-spacing: 0.06em;
-    white-space: nowrap;
-}
-
-/* --- 正文纸张（纸白卡片 + 墨线硬阴影） ---------------------------------- */
-.reader-sheet {
-    position: relative;
-    padding: clamp(18px, 3.4vw, 50px);
-    border-radius: var(--r-lg);
-    border: 1.5px solid var(--ink);
-    background: var(--paper-1);
-    box-shadow: var(--shadow-card);
-    transition: max-width var(--dur) var(--ease-out), padding var(--dur) var(--ease-out);
-}
-
-.reader--focus .reader-sheet {
-    max-width: 920px;
-    margin: 0 auto;
-}
-
-.reader--focus .reader-hero__halftone,
-.reader--focus .fab-right-group {
-    display: none;
-}
-
-.reader--focus .reader-tools {
-    max-width: 920px;
-    margin-left: auto;
-    margin-right: auto;
-}
-
-/* 专注模式：收起答题侧栏与装饰，只留正文（仅“答题区”布局时保留） */
-.reader--focus .detail-layout-wrapper:not(.layout-right) :deep(.detail-sidebar-column) {
-    display: none;
-}
-
-.reader--focus .detail-layout-wrapper:not(.layout-right) :deep(.detail-main-column) {
-    flex: 1 1 100%;
-    max-width: 100%;
-}
-
-.reader-loading {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 10px;
-    padding: 64px 0;
-    color: var(--text-3);
-    font-size: 0.86rem;
-}
-
-.detail-body {
-    position: relative;
-    color: var(--text-2);
-    font-size: var(--reader-fs);
-    line-height: var(--reader-lh);
-    overflow-wrap: break-word;
-    word-break: break-word;
-}
-
-.detail-body:empty {
-    display: none;
-}
-
-/* 双栏：正文 + 答题区 */
-.detail-body :deep(.detail-section-two-column) {
-    display: flex;
-    align-items: flex-start;
-    gap: 34px;
-    margin: 0 0 34px;
-    padding-bottom: 26px;
-    border-bottom: 1.5px dashed var(--line-strong);
-}
-
-.detail-body :deep(.detail-section-two-column:last-child) {
-    margin-bottom: 0;
-    padding-bottom: 0;
-    border-bottom: 0;
-}
-
-.detail-body :deep(.detail-main-column) {
-    flex: 1 1 0;
-    min-width: 0;
-}
-
-.detail-body :deep(.detail-sidebar-column) {
-    flex: 0 1 36%;
-    min-width: 0;
-    position: sticky;
-    top: calc(var(--header-h) + 82px);
-    max-height: calc(100vh - var(--header-h) - 108px);
-    overflow-y: auto;
-    padding: 16px 18px;
-    border-radius: var(--r-md);
-    border: 1.5px solid var(--ink);
-    background: var(--paper-0);
-    box-shadow: 3px 3px 0 var(--ink);
-}
-
-.detail-layout-wrapper.layout-left :deep(.detail-sidebar-column) {
-    display: none;
-}
-
-.detail-layout-wrapper.layout-left :deep(.detail-main-column) {
-    flex: 1 1 100%;
-    max-width: 100%;
-}
-
-.detail-layout-wrapper.layout-right :deep(.detail-main-column) {
-    display: none;
-}
-
-.detail-layout-wrapper.layout-right :deep(.detail-sidebar-column) {
-    flex: 1 1 100%;
-    max-width: 100%;
-    position: static;
-    max-height: none;
-    overflow: visible;
-}
-
-/* 没有答题侧栏的文章：限制行宽，长文更好读 */
-.detail-layout-wrapper:not(.has-sidebar-content) {
-    max-width: 880px;
-    margin-inline: auto;
-}
-
-/* --- Markdown 排版 ------------------------------------------------------ */
-.detail-body :deep(h1),
-.detail-body :deep(h2),
-.detail-body :deep(h3),
-.detail-body :deep(h4),
-.detail-body :deep(h5),
-.detail-body :deep(h6) {
-    color: var(--ink);
-    font-family: var(--font-display);
-    font-weight: 800;
-    scroll-margin-top: calc(var(--header-h) + 74px);
-}
-
-.detail-body :deep(h1) {
-    position: relative;
-    margin: 1.7em 0 0.8em;
-    padding-left: 22px;
-    font-size: 1.68em;
-    line-height: 1.22;
-    letter-spacing: -0.025em;
-}
-
-.detail-body :deep(h1:first-child) {
-    margin-top: 0;
-}
-
-.detail-body :deep(h1)::before {
-    content: '';
-    position: absolute;
-    left: 0;
-    top: 0.16em;
-    bottom: 0.16em;
-    width: 8px;
-    border-radius: 3px;
-    border: 1.5px solid var(--ink);
-    background: var(--vermilion);
-}
-
-.detail-body :deep(h2) {
-    position: relative;
-    margin: 1.5em 0 0.7em;
-    padding-left: 18px;
-    font-size: 1.32em;
-    line-height: 1.28;
-}
-
-.detail-body :deep(h2)::before {
-    content: '';
-    position: absolute;
-    left: 0;
-    top: 0.18em;
-    bottom: 0.18em;
-    width: 7px;
-    border-radius: 3px;
-    border: 1.5px solid var(--ink);
-    background: var(--cobalt);
-}
-
-.detail-body :deep(h3) {
-    margin: 1.4em 0 0.6em;
-    padding-left: 10px;
-    border-left: 4px solid var(--butter);
-    font-size: 1.15em;
-}
-
-.detail-body :deep(h4),
-.detail-body :deep(h5),
-.detail-body :deep(h6) {
-    margin: 1.2em 0 0.5em;
-    font-size: 0.94em;
-    color: var(--cobalt);
-    font-family: var(--font-mono);
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-}
-
-.detail-body :deep(p) {
-    margin: 0.9em 0;
-    color: var(--text-2);
-}
-
-.detail-body :deep(a) {
-    color: var(--cobalt);
-    font-weight: 600;
-    text-decoration: underline;
-    text-decoration-thickness: 1.5px;
-    text-underline-offset: 3px;
-}
-
-.detail-body :deep(a:hover) {
-    color: var(--ink);
-    background: var(--lime);
-}
-
-.detail-body :deep(ul),
-.detail-body :deep(ol) {
-    margin: 0.9em 0;
-    padding-left: 1.55em;
-}
-
-.detail-body :deep(ul) { list-style: disc; }
-.detail-body :deep(ol) { list-style: decimal; }
-
-.detail-body :deep(li) {
-    margin: 0.34em 0;
-    color: var(--text-2);
-}
-
-.detail-body :deep(li::marker) {
-    color: var(--vermilion);
-    font-weight: 700;
-}
-
-.detail-body :deep(li > ul),
-.detail-body :deep(li > ol) {
-    margin: 0.3em 0;
-}
-
-/* 黄绿荧光笔划线 */
-.detail-body :deep(strong),
-.detail-body :deep(b) {
-    color: var(--ink);
-    font-weight: 800;
-    background: linear-gradient(transparent 58%, var(--lime) 58%);
-    padding: 0 0.08em;
-    -webkit-box-decoration-break: clone;
-    box-decoration-break: clone;
-}
-
-.detail-body :deep(em) {
-    color: var(--ink-soft);
-    font-style: italic;
-}
-
-.detail-body :deep(blockquote) {
-    margin: 1.3em 0;
-    padding: 0.9em 1.1em;
-    border: 1.5px solid var(--ink);
-    border-left-width: 8px;
-    border-left-color: var(--vermilion);
-    border-radius: 0 var(--r-xs) var(--r-xs) 0;
-    background: var(--paper-2);
-    color: var(--ink-soft);
-}
-
-.detail-body :deep(blockquote p:first-child) { margin-top: 0; }
-.detail-body :deep(blockquote p:last-child) { margin-bottom: 0; }
-
-.detail-body :deep(hr) {
-    height: 2px;
-    margin: 2.2em 0;
-    border: 0;
-    background: var(--ink);
-    opacity: 0.8;
-}
-
-.detail-body :deep(code) {
-    padding: 0.14em 0.42em;
-    border-radius: 5px;
-    border: 1px solid var(--line-strong);
-    background: var(--paper-2);
-    color: var(--ink);
-    font-family: var(--font-mono);
-    font-size: 0.88em;
-}
-
-.detail-body :deep(pre) {
-    margin: 1.3em 0;
-    padding: 18px 20px;
-    border-radius: var(--r-sm);
-    border: 1.5px solid var(--ink);
-    background: var(--paper-2);
-    color: var(--ink);
-    box-shadow: 3px 3px 0 var(--line-strong);
-    font-size: 0.88em;
-    line-height: 1.75;
-    overflow-x: auto;
-}
-
-.detail-body :deep(pre code) {
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: inherit;
-    font-size: 1em;
-}
-
-/* 图片：纸白画框 + 圆角内边距 */
-.detail-body :deep(img) {
-    display: block;
-    max-width: 100%;
-    height: auto;
-    margin: 1.3em auto;
-    padding: 10px;
-    border-radius: var(--r-sm);
-    border: 1.5px solid var(--ink);
-    background: var(--paper-1);
-    box-shadow: 4px 4px 0 var(--ink);
-}
-
-.detail-body :deep(.image-wrapper),
-.detail-body :deep(.image-figure) {
-    max-width: 100%;
-    margin: 1.3em 0;
-}
-
-.detail-body :deep(.image-wrapper img),
-.detail-body :deep(.image-figure img) {
-    margin: 0 auto;
-}
-
-.detail-body :deep(.image-caption) {
-    margin-top: 0.6em;
-    color: var(--text-3);
-    font-size: 0.8em;
-    letter-spacing: 0.02em;
-    text-align: center;
-}
-
-.detail-body :deep(figure) {
-    margin: 1.3em 0;
-}
-
-/* 表格：印刷表格线 */
-.detail-body :deep(table) {
-    width: 100%;
-    margin: 1.3em 0;
-    border-collapse: collapse;
-    border: 1.5px solid var(--ink);
-    font-size: 0.92em;
-    overflow: hidden;
-}
-
-.detail-body :deep(th),
-.detail-body :deep(td) {
-    padding: 9px 14px;
-    border: 1px solid var(--line-strong);
-    text-align: left;
-    vertical-align: top;
-}
-
-.detail-body :deep(th) {
-    color: var(--ink);
-    font-family: var(--font-display);
-    font-weight: 800;
-    background: var(--paper-2);
-    border-bottom: 1.5px solid var(--ink);
-    white-space: nowrap;
-}
-
-.detail-body :deep(tr:nth-child(even) td) {
-    background: var(--paper-0);
-}
-
-/* KaTeX：墨黑公式 + 纸面公式块 */
-.detail-body :deep(.katex) {
-    color: var(--ink);
-    font-size: 1.02em;
-}
-
-.detail-body :deep(.katex-display) {
-    margin: 1.2em 0;
-    padding: 14px 16px;
-    border-radius: var(--r-sm);
-    border: 1.5px solid var(--ink);
-    background: var(--paper-2);
-}
-
-.detail-body :deep(.katex .mord),
-.detail-body :deep(.katex .mbin),
-.detail-body :deep(.katex .mrel),
-.detail-body :deep(.katex .mopen),
-.detail-body :deep(.katex .mclose),
-.detail-body :deep(.katex .mpunct),
-.detail-body :deep(.katex .minner) {
-    color: inherit;
-}
-
-/* 题干题号（v-html 中由脚本生成） */
-.detail-body :deep(.stem-label) {
-    display: inline-flex;
-    align-items: center;
-    margin-right: 8px;
-    padding: 2px 12px;
-    border-radius: var(--r-full);
-    border: 1.5px solid var(--ink);
-    background: var(--butter);
-    color: var(--ink);
-    box-shadow: 2px 2px 0 var(--ink);
-    font-family: var(--font-mono);
-    font-size: 0.74em;
-    font-weight: 700;
-    letter-spacing: 0.04em;
-    vertical-align: middle;
-}
-
-/* --- 题块与作答卡片 ------------------------------------------------------ */
-:deep(.question-slot) {
-    display: block;
-    margin: 22px 0;
-}
-
-:deep(.question-group) {
-    margin: 26px 0;
-    padding: 26px 22px 18px;
-    border-radius: var(--r-md);
-    border: 1.5px solid var(--ink);
-    background: var(--paper-1);
-    box-shadow: 3px 3px 0 var(--line-strong);
-}
-
-:deep(.question-card) {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    margin: 22px 0;
-    padding: 28px 18px 14px;
-    border-radius: var(--r-md);
-    border: 1.5px solid var(--ink);
-    background: var(--paper-1);
-    box-shadow: 3px 3px 0 var(--ink);
-    transition: transform var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
-}
-
-:deep(.question-card:hover) {
-    transform: translate(-1px, -1px);
-    box-shadow: 4px 4px 0 var(--ink);
-}
-
-:deep(.question-card-header) {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    min-height: 20px;
-    color: var(--text-3);
-    font-size: 0.78rem;
-    font-weight: 600;
-}
-
-:deep(.question-card-header:empty) {
-    display: none;
-}
-
-/* 题号 / 状态角标 */
-:deep(.question-pill) {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    min-height: 22px;
-    padding: 2px 10px;
-    border-radius: var(--r-full);
-    border: 1.5px solid var(--ink);
-    background: var(--paper-2);
-    color: var(--ink);
-    font-family: var(--font-mono);
-    font-size: 0.68rem;
-    font-weight: 700;
-    letter-spacing: 0.04em;
-    line-height: 1.5;
-    white-space: nowrap;
-}
-
-:deep(.question-pill.is-number) {
-    position: absolute;
-    top: -12px;
-    left: 16px;
-    z-index: 1;
-    background: var(--cobalt);
-    color: var(--paper-1);
-    box-shadow: 2px 2px 0 var(--ink);
-}
-
-:deep(.question-card-study > .question-pill:not(.is-number)) {
-    position: absolute;
-    top: -12px;
-    left: auto;
-    right: 16px;
-    z-index: 1;
-}
-
-:deep(.question-pill.is-waiting),
-:deep(.question-pill.is-muted) {
-    background: var(--paper-2);
-    color: var(--text-2);
-}
-
-:deep(.question-pill.is-pending) {
-    background: var(--butter);
-    color: var(--ink);
-    box-shadow: 2px 2px 0 var(--ink);
-}
-
-:deep(.question-pill.is-partial) {
-    background: var(--sky);
-    color: var(--ink);
-    box-shadow: 2px 2px 0 var(--ink);
-}
-
-:deep(.question-pill.is-correct),
-:deep(.question-pill.is-auto) {
-    background: var(--lime);
-    color: var(--ink);
-    box-shadow: 2px 2px 0 var(--ink);
-}
-
-:deep(.question-pill.is-wrong) {
-    background: var(--vermilion);
-    color: var(--paper-1);
-    box-shadow: 2px 2px 0 var(--ink);
-}
-
-:deep(.question-pill.is-reviewed) {
-    background: var(--paper-2);
-    color: var(--ink);
-}
-
-/* 作答输入：纸上输入框 */
-:deep(.question-textarea) {
-    width: 100%;
-    min-height: 82px;
-    padding: 12px 14px;
-    border-radius: var(--r-sm);
-    border: 1.5px solid var(--ink);
-    background: var(--paper-0);
-    color: var(--text-1);
-    font-family: var(--font-body);
-    font-size: 0.95rem;
-    line-height: 1.7;
-    resize: vertical;
-    outline: none;
-    transition: background var(--dur-fast), box-shadow var(--dur-fast);
-}
-
-:deep(.question-textarea::placeholder) {
-    color: var(--text-4);
-}
-
-:deep(.question-textarea:hover) {
-    background: var(--paper-1);
-}
-
-:deep(.question-textarea:focus) {
-    background: var(--paper-1);
-    box-shadow: 3px 3px 0 var(--ink);
-}
-
-:deep(.question-textarea.is-locked),
-:deep(.question-textarea[readonly]) {
-    border-style: dashed;
-    background: var(--paper-2);
-    color: var(--text-2);
-}
-
-:deep(.question-textarea.is-showing-answer) {
-    border-color: var(--green) !important;
-    background: var(--paper-1) !important;
-    color: var(--text-1);
-    box-shadow: 3px 3px 0 var(--green) !important;
-}
-
-/* 卡片底部操作 */
-:deep(.question-card-footer) {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 8px;
-    padding-top: 2px;
-}
-
-:deep(.question-card-footer-between) {
-    justify-content: space-between;
-}
-
-:deep(.question-action-btn) {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    min-height: 40px;
-    padding: 8px 15px;
-    border-radius: var(--r-full);
-    border: 1.5px solid var(--ink);
-    background: var(--paper-1);
-    color: var(--ink);
-    font-size: 0.78rem;
-    font-weight: 700;
-    box-shadow: 2px 2px 0 var(--ink);
-    transition: transform var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out),
-        background var(--dur-fast);
-}
-
-:deep(.question-action-btn:hover) {
-    background: var(--paper-2);
-    transform: translate(-1px, -1px);
-    box-shadow: 3px 3px 0 var(--ink);
-}
-
-:deep(.question-action-btn:active) {
-    transform: translate(1px, 1px);
-    box-shadow: none;
-}
-
-:deep(.question-action-btn:disabled) {
-    opacity: 0.5;
-    cursor: not-allowed;
-    transform: none;
-    box-shadow: 2px 2px 0 rgba(28, 26, 20, 0.35);
-}
-
-/* 批阅工具 */
-:deep(.question-review-toolbar) {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    flex-wrap: wrap;
-}
-
-:deep(.question-icon-btn) {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 42px;
-    height: 42px;
-    border-radius: var(--r-full);
-    border: 1.5px solid var(--ink);
-    background: var(--paper-1);
-    color: var(--ink);
-    font-size: 1rem;
-    box-shadow: 2px 2px 0 var(--ink);
-    transition: transform var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out),
-        background var(--dur-fast);
-}
-
-:deep(.question-icon-btn:hover) {
-    transform: translate(-1px, -1px);
-    box-shadow: 3px 3px 0 var(--ink);
-}
-
-:deep(.question-icon-btn:active) {
-    transform: translate(1px, 1px);
-    box-shadow: none;
-}
-
-:deep(.question-icon-btn.is-correct) {
-    background: var(--lime);
-    color: var(--ink);
-}
-
-:deep(.question-icon-btn.is-partial) {
-    background: var(--sky);
-    color: var(--ink);
-}
-
-:deep(.question-icon-btn.is-wrong) {
-    background: var(--vermilion);
-    color: var(--paper-1);
-}
-
-:deep(.question-auto-grade) {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    color: var(--text-2);
-    font-size: 0.82rem;
-    font-weight: 600;
-}
-
-:deep(.question-auto-grade input[type="checkbox"]) {
-    width: 18px;
-    height: 18px;
-    accent-color: var(--cobalt);
-}
-
-/* 参考答案 */
-:deep(.question-reference-wrapper) {
-    padding: 12px 14px;
-    border: 1.5px solid var(--ink);
-    border-left-width: 7px;
-    border-left-color: var(--cobalt);
-    border-radius: 0 var(--r-xs) var(--r-xs) 0;
-    background: var(--paper-2);
-}
-
-:deep(.question-reference-label) {
-    display: block;
-    margin-bottom: 4px;
-    color: var(--cobalt);
-    font-family: var(--font-mono);
-    font-size: 0.72rem;
-    font-weight: 700;
-    letter-spacing: 0.06em;
-}
-
-:deep(.question-reference-text) {
-    padding: 2px 0;
-    color: var(--ink);
-    font-size: 0.92rem;
-    white-space: pre-wrap;
-    word-break: break-word;
-}
-
-/* --- 悬浮提交 / 快捷控件 ------------------------------------------------- */
-.fab-container {
-    position: fixed;
-    right: 24px;
-    bottom: calc(24px + env(safe-area-inset-bottom));
-    z-index: 998;
-}
-
-.fab-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 9px;
-    min-width: 150px;
-    height: 54px;
-    padding: 0 22px;
-    border: 1.5px solid var(--ink);
-    border-radius: var(--r-full);
-    background: var(--vermilion);
-    color: var(--paper-1);
-    font-family: var(--font-body);
-    font-size: 1rem;
-    font-weight: 800;
-    letter-spacing: 0.02em;
-    box-shadow: 5px 5px 0 var(--ink);
-    transition: transform var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out),
-        filter var(--dur-fast);
-}
-
-.fab-btn:hover {
-    transform: translate(-2px, -2px);
-    box-shadow: 7px 7px 0 var(--ink);
-    filter: brightness(1.04);
-}
-
-.fab-btn:active {
-    transform: translate(2px, 2px);
-    box-shadow: 1px 1px 0 var(--ink);
-}
-
-.fab-btn:disabled {
-    opacity: 0.45;
-    transform: none;
-    box-shadow: 3px 3px 0 rgba(28, 26, 20, 0.4);
-}
-
-.fab-btn.is-success {
-    background: var(--lime) !important;
-    color: var(--ink) !important;
-}
-
-.fab-btn.is-error {
-    background: var(--coral) !important;
-    color: var(--ink) !important;
-}
-
-/* 桌面端右侧快捷组 */
-.fab-right-group {
-    position: fixed;
-    right: 24px;
-    bottom: calc(24px + 54px + 22px + env(safe-area-inset-bottom));
-    z-index: 997;
-    display: flex;
-    flex-direction: row;
-    gap: 10px;
-    align-items: center;
-}
-
-.fab-right-group button {
-    position: static;
-    z-index: auto;
-}
-
-.layout-toggle-fab,
-.answer-sheet-fab,
-.toc-fab {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 46px;
-    height: 46px;
-    border-radius: var(--r-full);
-    border: 1.5px solid var(--ink);
-    background: var(--paper-1);
-    color: var(--ink);
-    font-size: 1rem;
-    box-shadow: 3px 3px 0 var(--ink);
-    transition: transform var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out),
-        background var(--dur-fast);
-}
-
-.layout-toggle-fab:hover,
-.answer-sheet-fab:hover,
-.toc-fab:hover {
-    background: var(--paper-2);
-    transform: translate(-1px, -1px);
-    box-shadow: 4px 4px 0 var(--ink);
-}
-
-.layout-toggle-fab:active,
-.answer-sheet-fab:active,
-.toc-fab:active {
-    transform: translate(1px, 1px);
-    box-shadow: 1px 1px 0 var(--ink);
-}
-
-/* --- 纸卡抽屉（答题卡 / 目录） ----------------------------------------- */
-.answer-sheet-overlay {
-    position: fixed;
-    inset: 0;
-    z-index: 1000;
-    background: rgba(28, 26, 20, 0.42);
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity var(--dur) var(--ease-out);
-}
-
-.answer-sheet-overlay.overlay-active {
-    opacity: 1;
-    pointer-events: auto;
-}
-
-.answer-sheet-sidebar {
-    position: fixed;
-    top: 0;
-    left: 0;
-    display: flex;
-    flex-direction: column;
-    width: min(396px, 92vw);
-    height: 100%;
-    border-right: 2px solid var(--ink);
-    background: var(--paper-1);
-    box-shadow: 6px 0 0 var(--ink);
-    transform: translateX(-102%);
-    transition: transform var(--dur) var(--ease-out);
-}
-
-.answer-sheet-sidebar.sidebar-open {
-    transform: translateX(0);
-}
-
-.answer-sheet-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 14px;
-    padding: 20px 20px 16px;
-    border-bottom: 1.5px solid var(--ink);
-    flex-shrink: 0;
-}
-
-.answer-sheet-heading {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    min-width: 0;
-}
-
-.answer-sheet-title {
-    font-family: var(--font-display);
-    font-size: 1.18rem;
-    font-weight: 800;
-    color: var(--ink);
-}
-
-.answer-sheet-sub {
-    color: var(--text-3);
-    font-family: var(--font-mono);
-    font-size: 0.66rem;
-    letter-spacing: 0.06em;
-}
-
-.answer-sheet-close-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 40px;
-    height: 40px;
-    border-radius: var(--r-xs);
-    border: 1.5px solid var(--ink);
-    background: var(--paper-1);
-    color: var(--ink);
-    font-size: 0.95rem;
-    box-shadow: 2px 2px 0 var(--ink);
-    flex-shrink: 0;
-    transition: background var(--dur-fast), transform var(--dur-fast) var(--ease-out),
-        box-shadow var(--dur-fast);
-}
-
-.answer-sheet-close-btn:hover {
-    background: var(--butter);
-    transform: translate(-1px, -1px);
-    box-shadow: 3px 3px 0 var(--ink);
-}
-
-.answer-sheet-close-btn:active {
-    transform: translate(1px, 1px);
-    box-shadow: none;
-}
-
-.answer-sheet-legend {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    flex-wrap: wrap;
-    padding: 12px 20px;
-    border-bottom: 1.5px solid var(--ink);
-    color: var(--text-3);
-    font-size: 0.7rem;
-    font-weight: 600;
-    flex-shrink: 0;
-}
-
-.legend-item {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-}
-
-.legend-dot {
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-    border: 1.5px solid var(--ink);
-    background: var(--paper-2);
-    flex-shrink: 0;
-}
-
-.legend-dot.is-pending { background: var(--butter); }
-.legend-dot.is-correct { background: var(--lime); }
-.legend-dot.is-wrong { background: var(--vermilion); }
-
-.answer-sheet-body {
-    flex: 1;
-    overflow-y: auto;
-    padding: 18px 20px 24px;
-}
-
-.answer-sheet-foot {
-    padding: 16px 20px calc(16px + env(safe-area-inset-bottom));
-    border-top: 1.5px solid var(--ink);
-    background: var(--paper-0);
-    flex-shrink: 0;
-}
-
-.answer-sheet-section {
-    margin-bottom: 22px;
-}
-
-.answer-sheet-section:last-child {
-    margin-bottom: 0;
-}
-
-.answer-sheet-section-title {
-    margin-bottom: 10px;
-    color: var(--ink);
-    font-family: var(--font-display);
-    font-size: 0.88rem;
-    font-weight: 800;
-    line-height: 1.45;
-    word-break: break-word;
-}
-
-.answer-sheet-grid {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-}
-
-.answer-sheet-cell {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 40px;
-    height: 40px;
-    border-radius: var(--r-xs);
-    border: 1.5px solid var(--ink);
-    background: var(--paper-1);
-    color: var(--ink);
-    font-family: var(--font-mono);
-    font-size: 0.8rem;
-    font-weight: 700;
-    box-shadow: 2px 2px 0 var(--ink);
-    transition: transform var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
-}
-
-.answer-sheet-cell:hover {
-    transform: translate(-1px, -1px);
-    box-shadow: 3px 3px 0 var(--ink);
-}
-
-.answer-sheet-cell:active {
-    transform: translate(1px, 1px);
-    box-shadow: none;
-}
-
-.answer-sheet-cell.cell-unsubmitted {
-    background: var(--paper-2);
-    color: var(--text-3);
-}
-
-.answer-sheet-cell.cell-pending {
-    background: var(--butter);
-    color: var(--ink);
-}
-
-.answer-sheet-cell.cell-correct {
-    background: var(--lime);
-    color: var(--ink);
-}
-
-.answer-sheet-cell.cell-partial {
-    background: var(--sky);
-    color: var(--ink);
-}
-
-.answer-sheet-cell.cell-wrong {
-    background: var(--vermilion);
-    color: var(--paper-1);
-}
-
-.answer-sheet-empty {
-    padding: 48px 0;
-    color: var(--text-3);
-    font-size: 0.86rem;
-    text-align: center;
-}
-
-/* 目录树 */
-.toc-body {
-    flex: 1;
-    overflow-y: auto;
-    padding: 10px 0 calc(20px + env(safe-area-inset-bottom));
-}
-
-.toc-h1-item {
-    border-bottom: 1.5px solid var(--ink);
-}
-
-.toc-h1-item:last-child {
-    border-bottom: 0;
-}
-
-.toc-h1-title {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 12px 20px;
-    color: var(--ink);
-    font-family: var(--font-display);
-    font-size: 0.92rem;
-    font-weight: 800;
-    user-select: none;
-    transition: background var(--dur-fast);
-}
-
-.toc-h1-title:hover,
-.toc-h1-title.is-open {
-    background: var(--paper-2);
-}
-
-.toc-toggle {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 34px;
-    height: 34px;
-    margin-left: -8px;
-    border-radius: 8px;
-    color: var(--ink);
-    flex-shrink: 0;
-}
-
-.toc-toggle:hover {
-    background: var(--butter);
-}
-
-.toc-arrow {
-    font-size: 0.66rem;
-}
-
-.toc-text {
-    cursor: pointer;
-    line-height: 1.45;
-}
-
-.toc-text:hover {
-    color: var(--cobalt);
-}
-
-.toc-h2-list {
-    padding: 4px 0 8px;
-    border-top: 1px dashed var(--line-strong);
-    background: var(--paper-0);
-}
-
-.toc-h2-item {
-    display: block;
-    width: 100%;
-    padding: 8px 20px 8px 46px;
-    color: var(--text-2);
-    font-size: 0.82rem;
-    font-weight: 600;
-    text-align: left;
-    line-height: 1.45;
-    transition: color var(--dur-fast), background var(--dur-fast);
-}
-
-.toc-h2-item:hover {
-    color: var(--ink);
-    background: var(--paper-2);
-}
-
-/* --- 响应式：375 / 768 / 1440 ------------------------------------------- */
-@media (max-width: 1023px) {
-    .fab-right-group {
-        display: none;
-    }
-
-    .detail-body :deep(.detail-section-two-column) {
-        flex-direction: column;
-        gap: 18px;
-        padding-bottom: 22px;
-        margin-bottom: 26px;
-    }
-
-    .detail-body :deep(.detail-sidebar-column) {
-        position: static;
-        flex: 1 1 auto;
-        width: 100%;
-        max-width: 100%;
-        max-height: none;
-        overflow: visible;
-    }
-
-    .detail-layout-wrapper.layout-right :deep(.detail-sidebar-column) {
-        max-width: 100%;
-    }
-}
-
-@media (max-width: 900px) {
-    .reader {
-        padding: 22px 18px calc(88px + env(safe-area-inset-bottom) + 28px);
-    }
-
-    .reader-hero {
-        padding: 22px 20px 20px;
-    }
-
-    .reader-tools {
-        gap: 4px;
-        border-radius: var(--r-lg);
-        box-shadow: 3px 3px 0 var(--ink);
-    }
-
-    .reader-tools__hint,
-    .reader-tools__divider {
-        display: none;
-    }
-}
-
-@media (max-width: 768px) {
-    .reader-tools {
-        top: calc(var(--header-h) - 12px);
-    }
-
-    .detail-body :deep(h1),
-    .detail-body :deep(h2),
-    .detail-body :deep(h3),
-    .detail-body :deep(h4) {
-        scroll-margin-top: calc(var(--header-h) + 96px);
-    }
-}
-
-@media (max-width: 760px) {
-    .reader {
-        padding: 18px 14px calc(180px + env(safe-area-inset-bottom));
-    }
-
-    .reader-hero {
-        padding: 20px 16px 18px;
-    }
-
-    .reader-hero__halftone {
-        display: none;
-    }
-
-    .reader-title {
-        margin: 10px 0 12px;
-        font-size: 1.55rem;
-    }
-
-    .reader-meter {
-        margin-top: 14px;
-        padding: 8px 12px;
-        box-shadow: 3px 3px 0 var(--vermilion);
-    }
-
-    .reader-tools {
-        top: calc(var(--header-h) - 12px);
-        flex-wrap: wrap;
-        padding: 6px;
-        box-shadow: 3px 3px 0 var(--ink);
-    }
-
-    .detail-body :deep(h1),
-    .detail-body :deep(h2),
-    .detail-body :deep(h3),
-    .detail-body :deep(h4) {
-        scroll-margin-top: calc(var(--header-h) + 108px);
-    }
-
-    .reader-tool {
-        height: 40px;
-        padding: 0 12px;
-    }
-
-    .reader-tool span {
-        display: none;
-    }
-
-    /* 移动端保留 PDF 文字标签，导出入口一眼可见 */
-    .reader-tool--pdf span {
-        display: inline;
-    }
-
-    .reader-tool--end {
-        margin-left: 0;
-    }
-
-    .reader-tool i {
-        font-size: 0.95rem;
-    }
-
-    .reader-fontsize__btn {
-        min-width: 40px;
-        height: 40px;
-        padding: 0 8px;
-    }
-
-    .reader-sheet {
-        padding: 18px 16px 22px;
-        box-shadow: 4px 4px 0 var(--ink);
-    }
-
-    .reader--fs-sm { --reader-fs: .94rem; }
-    .reader--fs-md { --reader-fs: 1rem; }
-    .reader--fs-lg { --reader-fs: 1.16rem; }
-
-    .reader :deep(.question-textarea) {
-        scroll-margin-block: 64px 76px;
-    }
-
-    .detail-body :deep(th),
-    .detail-body :deep(td) {
-        padding: 7px 10px;
-    }
-
-    .detail-body :deep(table) {
-        display: block;
-        overflow-x: auto;
-        white-space: nowrap;
-    }
-
-    .detail-body :deep(img) {
-        padding: 7px;
-        box-shadow: 3px 3px 0 var(--ink);
-    }
-
-    /* 手机端提交改为整条操作栏：悬在底部导航之上，避免被 MobileDock 盖住 */
-    .fab-container {
-        left: 10px;
-        right: 10px;
-        bottom: calc(88px + env(safe-area-inset-bottom));
-        padding-inline: 4px;
-    }
-
-    .fab-btn {
-        width: 100%;
-        min-width: 0;
-        height: 50px;
-        font-size: 0.95rem;
-        box-shadow: 3px 3px 0 var(--ink);
-    }
-
-    /* 老师批注条：答案设置等页面底部有提交栏时让开一条高度 */
-    .reader:has(.fab-container:not(.fab-container--single)) .annotation-dock {
-        bottom: calc(150px + env(safe-area-inset-bottom));
-    }
-
-    .answer-sheet-sidebar {
-        width: 100%;
-        max-width: 100%;
-        border-right: 0;
-        box-shadow: none;
-    }
-
-    .answer-sheet-cell {
-        width: 44px;
-        height: 44px;
-    }
-}
-
-/* 761–768px：MobileDock 仍然显示，但提交按钮还是桌面悬浮样式，需一并抬高 */
-@media (min-width: 761px) and (max-width: 768px) {
-    .reader {
-        padding-bottom: calc(160px + env(safe-area-inset-bottom));
-    }
-
-    .fab-container {
-        bottom: calc(88px + env(safe-area-inset-bottom));
-    }
-}
-
-@media (max-width: 380px) {
-    .reader-meta .chip {
-        height: 28px;
-        padding: 0 9px;
-        font-size: 0.7rem;
-    }
-
-    .reader-meter__label {
-        font-size: 0.64rem;
-    }
-
-    .reader-tools {
-        padding: 5px;
-    }
-}
-
-/* 窄屏用系统字号选择器，为目录、答题卡和 PDF 留出同一行。 */
-@media (max-width: 450px) {
-    .reader-fontsize { display: none; }
-
-    .reader-size-select {
-        display: block;
-        width: 76px;
-        height: 40px;
-        padding-inline: 8px 2px;
-        border: 1.5px solid var(--ink);
-        border-radius: var(--r-full);
-        background: var(--paper-0);
-        color: var(--ink);
-        font: 700 16px var(--font-body);
-        box-shadow: 2px 2px 0 var(--ink);
-    }
-
-    .reader-tools { justify-content: space-between; gap: 2px; }
-    .reader-tool { min-width: 40px; padding-inline: 5px; }
-    .reader-tools:has(.reader-tool:nth-of-type(6)) .reader-tool--pdf span { display: none; }
-}
-
-@media (max-width: 350px) {
-    .reader-size-select { width: 64px; padding-inline: 5px 0; }
-    .reader-tool--pdf span { display: none; }
-}
-
-/* 单题讲义的提交紧接答题卡，避免首屏浮层盖住唯一的输入框。 */
-@media (max-width: 768px) {
-    .fab-container--single { position: static; margin-top: 18px; }
-    .reader:has(.fab-container--single) { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
-}
-
-/* 横屏与短窗口优先给正文留空间，提交位于文章末尾。 */
-@media (max-height: 500px) and (max-width: 768px) {
-    .reader-tools, .fab-container { position: static; }
-    .fab-container { margin-top: 18px; }
-    .reader { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
-
-    .reader:has(.fab-container:not(.fab-container--single)) .annotation-dock {
-        bottom: calc(12px + env(safe-area-inset-bottom));
-    }
-}
-
 /* ---------- 客户端 PDF 导出：屏幕外版面 + 结果弹窗 ---------- */
 .pdf-export-stage {
     position: fixed;
@@ -3738,7 +1732,6 @@ onUnmounted(() => {
 /* 双保险：答题框、作答控件一律不进 PDF */
 .pdf-export-body :deep(.question-card),
 .pdf-export-body :deep(.question-slot),
-.pdf-export-body :deep(.question-group),
 .pdf-export-body :deep(.question-pill),
 .pdf-export-body :deep(.question-textarea),
 .pdf-export-body :deep(.question-card-footer),
@@ -3751,6 +1744,7 @@ onUnmounted(() => {
     display: none !important;
 }
 
+.pdf-export-body :deep(.reader-table) { overflow: visible; }
 .pdf-export-body :deep(table) {
     display: table !important;
     width: 100% !important;
@@ -3762,6 +1756,7 @@ onUnmounted(() => {
 
 .pdf-export-body :deep(th),
 .pdf-export-body :deep(td) {
+    min-width: 0;
     padding: 7px 9px !important;
     white-space: normal !important;
     overflow-wrap: break-word;
@@ -3808,18 +1803,21 @@ onUnmounted(() => {
 }
 
 .pdf-modal-overlay {
-    position: fixed;
-    inset: 0;
-    z-index: 1200;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 20px;
+    width: min(440px, calc(100% - 32px));
+    max-height: none;
+    overflow: visible;
+    margin: auto;
+    border: none;
+    background: transparent;
+}
+
+.pdf-modal-overlay::backdrop {
     background: rgba(28, 26, 20, 0.52);
 }
 
 .pdf-modal {
-    width: min(440px, 100%);
+    max-height: 86dvh;
+    overflow-y: auto;
     padding: 22px;
     border: 2px solid var(--ink);
     border-radius: var(--r-md);
@@ -3843,7 +1841,7 @@ onUnmounted(() => {
     flex-shrink: 0;
     border: 1.5px solid var(--ink);
     border-radius: var(--r-xs);
-    background: var(--danger, #d94f4f);
+    background: var(--vermilion);
     box-shadow: 2px 2px 0 var(--ink);
     color: #fff;
     font-size: 1.1rem;
@@ -3905,7 +1903,7 @@ onUnmounted(() => {
 }
 
 .pdf-modal__file i {
-    color: var(--danger, #d94f4f);
+    color: var(--vermilion);
 }
 
 .pdf-modal__hint {
@@ -3926,12 +1924,6 @@ onUnmounted(() => {
 }
 
 @media (max-width: 720px) {
-    .pdf-modal-overlay {
-        align-items: flex-end;
-        padding: 12px;
-        padding-bottom: calc(12px + env(safe-area-inset-bottom));
-    }
-
     .pdf-modal {
         padding: 18px;
         box-shadow: 4px 4px 0 var(--ink);
@@ -3944,22 +1936,14 @@ onUnmounted(() => {
         margin: 14mm;
     }
 
-    .reader-progress,
     .reader-tools,
     .reader-preview-nav,
-    .reader-meter,
-    .reader-hero__top,
-    .reader-hero__halftone,
-    .reader-meta,
-    .answer-sheet-fab,
-    .toc-fab,
-    .layout-toggle-fab,
-    .fab-container,
-    .fab-right-group,
-    .answer-sheet-overlay,
-    .answer-sheet-sidebar,
-    .toc-overlay,
-    .toc-sidebar,
+    .reader-nav,
+    .cover-art,
+    .cover-meta,
+    .reader-submit,
+    .reader-up,
+    .annotation-dock,
     .pdf-export-stage,
     .pdf-modal-overlay {
         display: none !important;
@@ -3975,12 +1959,12 @@ onUnmounted(() => {
         transition: none !important;
     }
 
-    .reader-hero {
+    .reader-cover {
+        display: block;
+        min-height: 0;
         margin: 0 0 12px;
         padding: 0;
         border: 0;
-        border-radius: 0;
-        box-shadow: none;
         background: #fff;
     }
 
@@ -4008,6 +1992,7 @@ onUnmounted(() => {
         display: block !important;
         max-width: none !important;
         margin: 0 !important;
+        padding: 0 !important;
     }
 
     .detail-body :deep(.detail-section-two-column) {
@@ -4041,9 +2026,9 @@ onUnmounted(() => {
     /* 答题框（作答卡片）在任何布局、任何模式下都不上纸 */
     .detail-body :deep(.question-card),
     .detail-body :deep(.question-slot),
-    .detail-body :deep(.question-group),
     .detail-body :deep(.question-pill),
     .detail-body :deep(.question-textarea),
+    .detail-body :deep(.question-action-btn),
     .detail-body :deep(.question-card-footer),
     .detail-body :deep(.question-reference-wrapper),
     .detail-body :deep(.question-review-toolbar) {
@@ -4061,6 +2046,9 @@ onUnmounted(() => {
         break-after: avoid;
         page-break-after: avoid;
     }
+
+    .detail-body :deep(.reader-table) { overflow: visible; }
+    .detail-body :deep(td), .detail-body :deep(th) { min-width: 0; }
 
     /* 移动端打印：表格恢复为整页表格，不再横向滚动截断 */
     .detail-body :deep(table) {
@@ -4080,4 +2068,5 @@ onUnmounted(() => {
         break-inside: avoid;
         page-break-inside: avoid;
     }
-}</style>
+}
+</style>

@@ -73,12 +73,12 @@ onMounted(() => {
     position: fixed;
     left: 10px;
     right: 10px;
-    bottom: calc(10px + env(safe-area-inset-bottom));
+    bottom: calc(var(--mobile-dock-bottom) + env(safe-area-inset-bottom));
     z-index: 130;
     display: flex;
     align-items: center;
     justify-content: space-around;
-    height: 64px;
+    height: var(--mobile-dock-height);
     padding: 0 6px;
     border-radius: 16px;
     border: 2px solid var(--ink);
@@ -136,6 +136,28 @@ onMounted(() => {
     font-weight: 800;
     letter-spacing: 0.06em;
   }
+
+  /* 分栏阅读时使用单行导航，专注模式将这部分空间也交还给正文。 */
+  .app-main:has(.paged-section) ~ .mobile-dock {
+    border-radius: 12px;
+    box-shadow: 2px 2px 0 var(--ink);
+  }
+  .app-main:has(.reader--focus .paged-section) ~ .mobile-dock { display: none; }
+  .app-main:has(.paged-section) ~ .mobile-dock :is(.dock-item, .dock-fab) {
+    flex-direction: row;
+    gap: 4px;
+    height: 34px;
+    margin-top: 0;
+    font-size: 11px;
+  }
+  .app-main:has(.paged-section) ~ .mobile-dock .dock-fab {
+    width: 52px;
+    border: 0;
+    border-radius: 9px;
+    box-shadow: none;
+  }
+  .app-main:has(.paged-section) ~ .mobile-dock i { font-size: 13px; }
+  .app-main:has(.paged-section) ~ .mobile-dock .dock-fab__label { font-size: 11px; }
 
   .dock-fab.is-done {
     background: var(--lime);

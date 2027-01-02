@@ -1505,6 +1505,30 @@ select option {
   }
 }
 
+/* 页脚和滚动定位共用底部导航实际占用的空间。普通导航的签到按钮向上突出约 10px。 */
+@media (max-width: 768px) {
+  html {
+    scroll-padding-bottom: calc(16px + var(--mobile-dock-clearance, 0px) + env(safe-area-inset-bottom));
+  }
+
+  html:has(.mobile-dock) {
+    --mobile-dock-height: 64px;
+    --mobile-dock-bottom: 10px;
+    --mobile-dock-raised: 10px;
+    --mobile-dock-clearance: calc(var(--mobile-dock-height) + var(--mobile-dock-bottom) + var(--mobile-dock-raised));
+  }
+
+  html:has(.mobile-dock):has(.paged-section) {
+    --mobile-dock-height: 44px;
+    --mobile-dock-bottom: 6px;
+    --mobile-dock-raised: 0px;
+  }
+
+  html:has(.reader--focus .paged-section) {
+    --mobile-dock-clearance: 0px;
+  }
+}
+
 @media (max-width: 760px) {
   body {
     font-size: 14px;
@@ -1523,8 +1547,6 @@ select option {
   .form-grid {
     grid-template-columns: minmax(0, 1fr);
   }
-
-  html { scroll-padding-bottom: calc(94px + env(safe-area-inset-bottom)); }
 
   .btn--sm, .seg__btn { min-height: 40px; }
   .page-title {

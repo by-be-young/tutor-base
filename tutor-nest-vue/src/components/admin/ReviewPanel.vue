@@ -150,6 +150,7 @@
                                 </div>
                             </div>
                             <div class="review-detail__actions">
+                                <ReferenceControls v-if="selectedArticle.questions.length" @change="setReferences" />
                                 <button type="button" class="btn btn--ghost btn--sm" @click="reloadDetail">
                                     <i aria-hidden="true" class="fas fa-rotate"></i> 刷新
                                 </button>
@@ -185,8 +186,12 @@
                                         </p>
                                     </div>
                                     <div class="review-answer is-reference">
-                                        <span class="review-answer__label">参考答案</span>
-                                        <p class="review-answer__text" :class="{ 'is-empty': !question.referenceAnswer }">
+                                        <button type="button" class="review-answer__label"
+                                            :aria-expanded="question.referenceOpen"
+                                            @click="question.referenceOpen = !question.referenceOpen">
+                                            参考答案 <i aria-hidden="true" class="fas" :class="question.referenceOpen ? 'fa-chevron-up' : 'fa-chevron-down'"></i>
+                                        </button>
+                                        <p v-if="question.referenceOpen" class="review-answer__text" :class="{ 'is-empty': !question.referenceAnswer }">
                                             {{ question.referenceAnswer || '未设置标准答案' }}
                                         </p>
                                     </div>
@@ -215,6 +220,7 @@
 </template>
 
 <script setup>
+import ReferenceControls from './ReferenceControls.vue'
 import { ref, computed, watch, onMounted, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
 import { useArticleStore } from '@/stores/blogStore'
@@ -254,6 +260,11 @@ const loadingProgress = ref(false)
 const progressError = ref('')
 
 const selectedArticle = ref(null)
+
+function setReferences(open) {
+    for (const question of selectedArticle.value.questions) question.referenceOpen = open
+}
+
 const list = ref(null)
 const detail = ref(null)
 const pendingQuestions = computed(() => (selectedArticle.value?.questions || [])
@@ -518,6 +529,7 @@ async function openArticle(blogId) {
                 reviewStatus: submission?.reviewStatus || 'unsubmitted',
                 reviewResult: submission?.reviewResult || null,
                 referenceAnswer: item.answerText || '',
+                referenceOpen: true,
                 autoGrade: Boolean(item.autoGrade),
                 saving: false
             }
