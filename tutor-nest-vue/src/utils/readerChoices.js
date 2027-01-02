@@ -144,7 +144,8 @@ export function prepareReaderQuestions(root, slots, stems) {
         if (options.length < 2) continue
         wrapOptions(options)
         if (label?.closest('.detail-main-column') && node.wrapper.closest('.detail-sidebar-column')) {
-            label.closest('.reader-block')?.classList.add('split-choice')
+            const block = label.closest('.stem-block') || label.closest('.reader-block')
+            block?.classList.add('split-choice')
         }
         const field = node.field || node.answerBox
         node.choices = enableSelection(options, heading, field, stems.get(id), field.readOnly)

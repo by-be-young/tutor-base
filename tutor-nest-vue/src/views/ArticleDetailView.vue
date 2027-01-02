@@ -916,16 +916,23 @@ async function scrollToQuestion(questionId) {
     // 同栏时展示题干，分栏时定位到实际可填写的卡片。
     const label = detailBodyRef.value?.querySelector(`.stem-label[data-stem-id="${CSS.escape(String(questionId))}"]`)
     const sameColumn = label && label.closest('.detail-sidebar-column') === node.closest('.detail-sidebar-column')
-    const anchor = sameColumn ? label.closest('p') || label : node
-    focusQuestionNode(anchor.closest('.reader-block') || anchor, node)
+    const stemBlock = label?.closest('.stem-block')
+    // 答题区式布局的题干随正文连续展示，定位时滚动到对应题干并同时高亮答题卡。
+    const showStem = Boolean(stemBlock && !sameColumn && layoutMode.value !== 'right')
+    const anchor = sameColumn ? label.closest('p') || label : showStem ? stemBlock : node
+    focusQuestionNode(anchor.closest('.reader-block, .stem-block') || anchor, node, showStem ? stemBlock : null)
 }
 
 let clearHighlightTimer
-function focusQuestionNode(node, card) {
-    detailBodyRef.value?.querySelector('.is-route-target')?.classList.remove('is-route-target')
+function focusQuestionNode(node, card, stemBlock = null) {
+    detailBodyRef.value?.querySelectorAll('.is-route-target').forEach(el => el.classList.remove('is-route-target'))
     window.clearTimeout(clearHighlightTimer)
     card.classList.add('is-route-target')
-    clearHighlightTimer = window.setTimeout(() => card.classList.remove('is-route-target'), 3200)
+    stemBlock?.classList.add('is-route-target')
+    clearHighlightTimer = window.setTimeout(() => {
+        card.classList.remove('is-route-target')
+        stemBlock?.classList.remove('is-route-target')
+    }, 3200)
     alignReaderTarget(node, card)
 }
 
@@ -934,8 +941,8 @@ function alignReaderTarget(node, card = node) {
     const section = node.closest('.paged-section')
     if (section && window.matchMedia('(max-width: 768px)').matches) {
         const pane = node.closest('.detail-main-column, .detail-sidebar-column')
-        const offset = pane.querySelector('.question-pager')?.offsetHeight || 0
-        if (node.matches('h2, .reader-block') && !card.matches('.question-card')) {
+        const offset = pane?.querySelector('.question-pager')?.offsetHeight || 0
+        if (pane && node.matches('h2, .reader-block, .stem-block') && !node.closest('.detail-sidebar-column')) {
             pane.scrollTop += node.getBoundingClientRect().top - pane.getBoundingClientRect().top - offset
         }
         node = section.previousElementSibling

@@ -1,9 +1,54 @@
 // 在已经渲染好的 Markdown 上按内容划分卡片。移动原始节点，保留公式、输入和事件。
-// 题干与答题区分栏时，各自按原文顺序成卡，不跨栏搬运题目。
+// 双栏讲义的题干与答题区各自成卡，不跨栏搬运题目；答题区式布局（题干在正文、答题卡在侧栏）的正文保持连续排版，不逐题拆卡。
 export function arrangeReaderCards(root) {
     const columns = root.querySelectorAll('.detail-main-column, .detail-sidebar-column')
-    for (const column of columns) arrangeBlocks(column)
+    for (const column of columns) {
+        if (column.matches('.detail-main-column') && isAnswerArea(column.parentElement)) {
+            column.parentElement.classList.add('answer-area')
+            arrangeStemBlocks(column)
+        } else {
+            arrangeBlocks(column)
+        }
+    }
     arrangeBlocks(root)
+}
+
+// 答题区式布局：题干嵌在正文里，答题卡在侧栏。正文保持连续排版，不逐题拆成卡片。
+function isAnswerArea(section) {
+    if (!section?.matches('.detail-section-two-column')) return false
+    const main = section.querySelector(':scope > .detail-main-column')
+    const side = section.querySelector(':scope > .detail-sidebar-column')
+    return Boolean(main?.querySelector('.stem-label') && side?.querySelector('.question-card') &&
+        !side.querySelector('.stem-label'))
+}
+
+// 把同一题的题干、选项和材料包成不改变正文排版的题干块，供答题区视图定位和复用。
+function arrangeStemBlocks(container) {
+    let block = null
+    for (const node of Array.from(container.childNodes)) {
+        if (node.nodeType === Node.COMMENT_NODE || (node.nodeType === Node.TEXT_NODE && !node.textContent.trim())) continue
+        if (node.matches?.('p:empty')) {
+            node.remove()
+            continue
+        }
+        if (node.matches?.('.question-group')) {
+            block = null
+            node.classList.add('stem-block')
+            continue
+        }
+        if (node.matches?.('h1, h2, h3, h4, hr, .question-card, blockquote')) {
+            block = null
+            continue
+        }
+
+        const stem = node.matches?.('p') && node.querySelector(':scope > .stem-label:first-child')
+        if (stem) {
+            block = document.createElement('div')
+            block.className = 'stem-block'
+            node.before(block)
+        }
+        if (block) block.append(node)
+    }
 }
 
 function arrangeBlocks(container) {

@@ -81,6 +81,17 @@ function indexBlocks(section, ids) {
             parts.push({ node: block, range: new Set(children.flatMap(part => [...part.range])) })
         }
     }
+    if (section.classList.contains('answer-area')) {
+        // 答题区式布局的题干块随正文连续展示，这里记录题号范围供仅答题区视图复用当前题干与选项。
+        for (const block of section.querySelectorAll(':scope > .detail-main-column > .stem-block')) {
+            const start = parts.length
+            indexParts(block, ids, parts)
+            const children = parts.slice(start)
+            if (!children.length) continue
+            for (const part of children) part.node.classList.add('stem-child')
+            parts.push({ node: block, range: new Set(children.flatMap(part => [...part.range])) })
+        }
+    }
     return parts
 }
 
@@ -129,6 +140,7 @@ export function setupReaderPaging(root, onChange) {
         main: section.querySelector('.detail-main-column'),
         side: section.querySelector('.detail-sidebar-column'),
         cards: [...section.querySelectorAll('.detail-sidebar-column .question-card')],
+        answerArea: section.classList.contains('answer-area'),
         index: 0
     })).filter(chapter => chapter.cards.length)
     if (!chapters.length) return null
@@ -164,7 +176,7 @@ export function setupReaderPaging(root, onChange) {
         }
         pager?.update(index)
         side.scrollTop = 0
-        if (main.querySelector('.stem-label')) main.scrollTop = 0
+        if (!chapter.answerArea && main.querySelector('.stem-label')) main.scrollTop = 0
         onChange()
     }
 

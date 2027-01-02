@@ -192,7 +192,8 @@ test('按章切换单题，组合题保留共用材料，点选多项仅在确�
   const choice = name => page.getByRole('button', { name, exact: true }).click()
   await expect(page.locator('.question-card:visible')).toHaveCount(2)
   await expect(page.getByText(/共用材料/)).toBeHidden()
-  await expect(page.getByText(/第二小题/)).toBeHidden()
+  await expect(page.getByText(/第一小题/)).toBeVisible()
+  await expect(page.getByText(/第二小题/)).toBeVisible()
   await page.getByRole('button', { name: 'A. 甲' }).click()
   await expect(first.locator('textarea')).toHaveCount(0)
   await expect(first.locator('output')).toHaveText('A')
@@ -219,9 +220,10 @@ test('按章切换单题，组合题保留共用材料，点选多项仅在确�
   await expect(second.locator('output')).toHaveText('AC')
   await page.evaluate(() => window.dispatchEvent(new Event('pagehide')))
   await page.getByRole('button', { name: '下一题' }).last().click()
-  await expect(page.getByText(/第一小题/)).toBeHidden()
+  await expect(page.getByText(/第一小题/)).toBeVisible()
   await expect(page.getByText(/第二小题/)).toBeVisible()
   await expect(page.locator('#q-9')).toBeVisible()
+  await expect(page.locator('#q-8')).toBeHidden()
   expect(submits).toEqual([])
   await page.getByRole('button', { name: '提交答案' }).click()
   await expect.poll(() => [...submits].sort()).toEqual(['AC', 'B'])
@@ -381,6 +383,39 @@ test('独立答题区从正文直接点选含公式的同行选项，打印保�
   await page.emulateMedia({ media: 'print' })
   await expect(page.locator('.choice-multiple')).toBeHidden()
   await expect(options.locator('.katex:visible')).toHaveCount(3)
+})
+
+test('答题区式布局的题干随正文连续展示，不拆成逐题卡片', async ({ page }) => {
+  await studySession(page, 'student')
+  const body = [
+    '# 练习',
+    '【题干1】第一题题干', 'A. 甲', 'B. 乙',
+    '【题干2】第二题题干', 'A. 丙', 'B. 丁',
+    '---', '【@1】', '【@2】', '---'
+  ].join('\n\n')
+  await page.route('**/content', route => route.fulfill({ body }))
+  await page.goto('/#/blog/1')
+  const section = page.locator('.detail-section-two-column.answer-area')
+  const main = section.locator('.detail-main-column')
+  await expect(section).toHaveCount(1)
+  await expect(main.locator('.reader-block')).toHaveCount(0)
+  await expect(main.locator('.stem-block')).toHaveCount(2)
+  await expect(page.getByText('第一题题干')).toBeVisible()
+  await expect(page.getByText('第二题题干')).toBeVisible()
+  await expect(page.locator('.question-card:visible')).toHaveCount(1)
+  await page.getByRole('button', { name: '下一题' }).click()
+  await expect(page.locator('#q-1')).toBeHidden()
+  await expect(page.locator('#q-2')).toBeVisible()
+  await expect(page.getByText('第一题题干')).toBeVisible()
+  await expect(page.getByText('第二题题干')).toBeVisible()
+  await page.getByRole('button', { name: '正文', exact: true }).click()
+  await expect(section.locator('.detail-sidebar-column')).toBeHidden()
+  await expect(page.getByText('第一题题干')).toBeVisible()
+  await expect(page.getByText('第二题题干')).toBeVisible()
+  await page.getByRole('button', { name: '答题区', exact: true }).click()
+  await expect(page.locator('#q-2')).toBeVisible()
+  await expect(page.getByText('第二题题干')).toBeVisible()
+  await expect(page.getByText('第一题题干')).toBeHidden()
 })
 
 test('窄屏题号与错题本操作同排，收录选择与提交互不影响', async ({ page }) => {

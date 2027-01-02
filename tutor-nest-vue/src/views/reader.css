@@ -245,6 +245,11 @@
         outline: 2px solid var(--vermilion);
         outline-offset: 1px;
     }
+    .detail-body :deep(.stem-block.is-route-target) {
+        outline: 2px solid var(--vermilion);
+        outline-offset: 6px;
+        border-radius: 8px;
+    }
     .detail-body :deep(.detail-section-two-column) {
         display: grid;
         grid-template-columns: minmax(0, 1.78fr) minmax(300px, 1fr);
@@ -599,7 +604,9 @@
 .reader-references { justify-content: flex-end; margin-top: 12px; }
 .detail-body :deep(summary.question-reference-label) { padding: 8px 0; cursor: pointer; color: var(--cobalt); }
 @media screen {
-    .layout-both :deep(.other-question), .layout-right :deep(.other-question) { display: none !important; }
+    /* 答题区式布局的题干随正文连续展示：只在仅答题区视图按题隐藏，合栏和仅正文视图全部保留。 */
+    .layout-both :deep(.other-question:not(.stem-block, .stem-child)),
+    .layout-right :deep(.other-question) { display: none !important; }
 
     /* 独立答题区的选择项就是作答控件。仅答题时复用对应题干，保留原来的选中状态。 */
     .layout-right :deep(.paged-section:has(.split-choice:not(.other-question))) {
@@ -620,10 +627,12 @@
         order: -1;
         margin: 0;
     }
-    .layout-right :deep(.paged-section:has(.split-choice:not(.other-question)) .reader-block) {
+    .layout-right :deep(.paged-section:has(.split-choice:not(.other-question)) :is(.reader-block, .stem-block)) {
         flex: none;
         margin: 0;
     }
+    .layout-right :deep(.paged-section:has(.split-choice:not(.other-question)) .stem-block > :first-child) { margin-top: 0; }
+    .layout-right :deep(.paged-section:has(.split-choice:not(.other-question)) .stem-block > :last-child) { margin-bottom: 0; }
     .layout-right :deep(.paged-section:has(.split-choice:not(.other-question)) .question-card-study > .study-heading) {
         width: auto;
     }
@@ -870,6 +879,8 @@
         overflow-y: auto;
         border-radius: 16px;
     }
+    /* 答题区式布局的正文不套卡片，给滚动区补内边距避免文字贴边。 */
+    .detail-body :deep(.paged-section.answer-area > .detail-main-column) { padding: 12px 14px; }
     .detail-body :deep(.split-only > :is(.detail-main-column, .detail-sidebar-column)) {
         overscroll-behavior-y: contain;
     }
